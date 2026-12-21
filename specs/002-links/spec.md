@@ -17,6 +17,13 @@ A link's **owner** is the person it belongs to. Its **slug** is the last part of
 
 Expiry, link passwords and QR codes arrive in 003, and click counts in 004.
 
+## Clarifications
+
+### Session 2026-12-21
+
+- Q: Should extra parameters added to a short address be passed on to the destination? → A: No. They are ignored, and visitors always reach exactly the previewed address.
+- Q: Can a user enable their link again after an admin disabled it? → A: Yes. A link has one on/off state, which its owner or any admin can change.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Create a short link that works (Priority: P1)
@@ -126,6 +133,7 @@ other, then as the admin, and check the audit log.
    owner stays the same, and the audit log holds an entry with who did what to which link.
 5. **Given** a user who is not an admin, **When** they ask for all links or for another owner's by changing the page
    address, **Then** they still see only their own.
+6. **Given** a user's link that an admin disabled, **When** its owner enables it, **Then** it works again.
 
 ---
 
@@ -210,6 +218,7 @@ The operator sends people who open the short domain without a slug to the main w
 - **FR-009**: Everything except the slug and the owner MUST be editable. A change MUST apply to the next visitor.
 - **FR-010**: Links MUST be able to be disabled and enabled again, and deleted after a confirmation. Deleting MUST
   take effect at once and cannot be undone in the dashboard.
+- **FR-038**: Disabled MUST be a single state that the link's owner or any admin can set and clear, whoever set it.
 
 **Tags and UTM fields**
 
@@ -220,6 +229,8 @@ The operator sends people who open the short domain without a slug to the main w
   They MUST be kept separately from the destination.
 - **FR-014**: At redirect time, each filled-in UTM field MUST replace every occurrence of the same parameter in the
   destination, or be added if there is none. All other parameters, their order and the `#fragment` MUST be kept.
+- **FR-037**: Parameters added to a short address MUST be ignored: they MUST NOT stop the link from working, and MUST NOT
+  be passed on to the destination.
 - **FR-015**: The form MUST preview the final address while it is filled in, and the preview MUST match the address
   visitors are sent to.
 
@@ -315,7 +326,6 @@ The operator sends people who open the short domain without a slug to the main w
 
 **Choices where the PRD is silent**
 
-- Extra parameters on a short address are ignored and not passed on to the destination.
 - Deletion is final for people using Penny. The record stays in the database only to keep the slug taken.
 - A slug that is taken, whether by an active, disabled, deleted or someone else's link, always gives the same "already
   taken" message.
