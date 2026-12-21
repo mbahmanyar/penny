@@ -67,7 +67,7 @@ Rationale: tests belong where a silent mistake would leak data, break links or c
 
 ## Technical Constraints
 
-- **Stack**: current stable Go, `net/http`, `pgx` with `sqlc`, `golang-migrate`, `log/slog`, and
+- **Stack**: current stable Go, Gin, `pgx` with `sqlc`, `golang-migrate`, `log/slog`, and
   server-rendered templates with htmx. No Node build step.
 - **Performance**: redirects MUST stay under 20 ms p95 at the server at 100 requests per second,
   checked by the load test before v1.0.
@@ -99,4 +99,4 @@ Rationale: tests belong where a silent mistake would leak data, break links or c
 - Versions follow semantic versioning: MAJOR for removing or redefining a principle, MINOR for
   adding one or materially expanding guidance, PATCH for wording.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21
+**Version**: 1.1.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21
