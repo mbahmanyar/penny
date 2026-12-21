@@ -1,0 +1,21 @@
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+CLAUDE.local.md
+
+# GeoLite2 database (separate licence)
+*.mmdb
+
+# Build and test output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Database backups
+/backups/
+*.dump
