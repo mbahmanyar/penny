@@ -50,6 +50,26 @@ func TestOnlyPublicRoutesAnswerOnOtherHosts(t *testing.T) {
 	}
 }
 
+// Methods that Penny never answers are unknown pages, on every host and path.
+func TestOtherMethodsAreUnknown(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	s.addLink(admin, map[string][]string{"slug": {"sale"}})
+	for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, "PROPFIND"} {
+		for _, path := range []string{"/sale", "/", "/static/app.css", "/healthz", "/app", "/app/links/1", "/login"} {
+			for _, host := range []string{"links.example.com", "old.example.com"} {
+				req := s.postRequest(path, nil)
+				req.Method, req.Host = method, host
+				req.AddCookie(admin)
+				res := s.do(req)
+				wantStatus(t, method+" "+path+" on "+host, res, 404)
+				if res.Header.Get("Location") != "" {
+					t.Errorf("%s %s on %s: leads to %s", method, path, host, res.Header.Get("Location"))
+				}
+			}
+		}
+	}
+}
+
 func TestShortLinksBeforeSetup(t *testing.T) {
 	s := newSite(t, testBase)
 	wantStatus(t, "unknown short link", s.visit(http.MethodGet, "links.example.com", "/sale"), 404)

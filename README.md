@@ -2,8 +2,9 @@
 
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
-Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, and an
-overview for admins. QR codes, expiry and click statistics come next. See [docs/prd.md](docs/prd.md) for what is planned.
+Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
+overview for admins, QR codes for print, links that expire, and links with a password. Click statistics come next. See
+[docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
 
@@ -45,6 +46,14 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   destination can.
 - **Stop a link**: disabling can be undone. Deleting cannot, and nobody can ever use that short address again, so that an old printed
   link never leads to someone else's page.
+- **Print a link**: open the link and download its QR code: SVG for print shops, or PNG in three sizes. Settle your domain before
+  you print. A printed code leads to that domain for good, and Penny warns you while `BASE_URL` is not a public HTTPS address.
+- **End a link on time**: set "Expires at", and optionally a fallback address, such as a page with current offers. From then on,
+  visitors go to the fallback address, or learn that the link is no longer available. Times are in the time zone that `TIMEZONE`
+  in `.env` names (UTC if you set none), and the form shows which one.
+- **Share a link with a password**: visitors must enter it once a day in each browser. Letter case and spaces count. The password
+  is never shown again: to change it, enter a new one, and everyone has to enter the new one. After 5 wrong tries in 10 minutes
+  from one place, Penny stops checking for up to 10 minutes.
 - **Campaigns**: give links the same tag to find them together, and fill in the UTM fields so that your website's analytics can tell
   where visitors came from.
 - **Everyone's links**: admins can choose "All links" or a person on the Links page.

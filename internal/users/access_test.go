@@ -152,10 +152,13 @@ func TestLinksOutliveTheirOwner(t *testing.T) {
 		addLink(t, s, u, slug)
 	}
 	if _, err := s.pool.Exec(t.Context(), `UPDATE links SET disabled_at = CASE slug WHEN 'disabled' THEN now() END,
-		deleted_at = CASE slug WHEN 'deleted' THEN now() END`); err != nil {
+		deleted_at = CASE slug WHEN 'deleted' THEN now() END,
+		expires_at = '2099-01-01 12:00:00+00', fallback_url = 'https://example.com/fallback',
+		password_hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$a2V5'`); err != nil {
 		t.Fatal(err)
 	}
-	const everything = "SELECT string_agg(concat_ws('|', id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at), ' ' ORDER BY id) FROM links"
+	const everything = `SELECT string_agg(concat_ws('|', id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at,
+		expires_at, fallback_url, password_hash), ' ' ORDER BY id) FROM links`
 	read := func() (all string) {
 		t.Helper()
 		if err := s.pool.QueryRow(t.Context(), everything).Scan(&all); err != nil {

@@ -141,13 +141,13 @@ FR-019. Then remove a user who owns such links and repeat.
 
 ### Tests
 
-- [ ] T037 [P] [US4] Test in `internal/links/links_test.go` a table of every combination of deleted, disabled, expired, fallback address, password and a valid proof, for `Follow` and for `Unlock` with the right password, against FR-019 (SC-005). Add the cases of a link that is disabled, deleted or expires between showing the password page and submitting the right password
-- [ ] T038 [P] [US4] Test in `internal/users/access_test.go` that removing a user moves expiry, fallback address and password hash unchanged, and that a proof made before the removal and the same password both still work
-- [ ] T039 [P] [US4] Test in `internal/links/access_test.go` that an admin's change of another person's expiry, fallback address or password writes one `link_edited` entry whose target is the ID and slug, without the fallback address or password, and that a user changing these fields on someone else's link gets `ErrNotFound` and changes nothing
+- [X] T037 [P] [US4] Test in `internal/links/links_test.go` a table of every combination of deleted, disabled, expired, fallback address, password and a valid proof, for `Follow` and for `Unlock` with the right password, against FR-019 (SC-005). Add the cases of a link that is disabled, deleted or expires between showing the password page and submitting the right password
+- [X] T038 [P] [US4] Test in `internal/users/access_test.go` that removing a user moves expiry, fallback address and password hash unchanged, and that a proof made before the removal and the same password both still work
+- [X] T039 [P] [US4] Test in `internal/links/access_test.go` that an admin's change of another person's expiry, fallback address or password writes one `link_edited` entry whose target is the ID and slug, without the fallback address or password, and that a user changing these fields on someone else's link gets `ErrNotFound` and changes nothing
 
 ### Implementation
 
-- [ ] T040 [US4] Make T037 to T039 pass in `internal/links/links.go`, `internal/links/unlock.go` and `internal/links/change.go`. Nothing new is expected beyond fixing the order of checks; removal needs no change, since the columns are on the row that moves (FR-019, FR-024, FR-025)
+- [X] T040 [US4] Make T037 to T039 pass in `internal/links/links.go`, `internal/links/unlock.go` and `internal/links/change.go`. Nothing new is expected beyond fixing the order of checks; removal needs no change, since the columns are on the row that moves (FR-019, FR-024, FR-025)
 
 **Checkpoint**: All stories work together.
 
@@ -155,8 +155,8 @@ FR-019. Then remove a user who owns such links and repeat.
 
 ## Phase 7: Final checks
 
-- [ ] T041 Extend `internal/web/routes_test.go` to every method: the first part of every route is reserved, and on another host every route is a 404 except GET, HEAD and POST `/{slug}`, `/`, `/static` and `/healthz`
-- [ ] T042 [P] Update `README.md` (what Penny can do now; everyday use of QR codes, expiry, passwords and `TIMEZONE`; settle the domain before printing) and `docs/deployment.md` (`TIMEZONE`; a printed code depends on the domain for good)
+- [X] T041 Extend `internal/web/routes_test.go` to every method: the first part of every route is reserved, and on another host every route is a 404 except GET, HEAD and POST `/{slug}`, `/`, `/static` and `/healthz`
+- [X] T042 [P] Update `README.md` (what Penny can do now; everyday use of QR codes, expiry, passwords and `TIMEZONE`; settle the domain before printing) and `docs/deployment.md` (`TIMEZONE`; a printed code depends on the domain for good)
 - [ ] T043 Have the `browser-check` subagent check the link page, the changed form, the list and the password page in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors, including arriving at the destination after the right password without a content policy error. Fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (FR-027, SC-010)
 - [ ] T044 Follow every step of `specs/003-qr-expiry-password/quickstart.md`, from a fresh clone and on a copy of a 002 database, including scanning with a phone, the speed check while passwords are tried and the search for leaks (SC-001 to SC-009)
 - [ ] T045 Compare the result with FR-001 to FR-028 in `specs/003-qr-expiry-password/spec.md` and fix any gap

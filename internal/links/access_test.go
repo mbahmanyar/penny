@@ -2,6 +2,7 @@ package links
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -85,5 +86,42 @@ func TestAdminsManageEveryLink(t *testing.T) {
 	}
 	if n := count(t, s, "SELECT count(*) FROM audit_log"); n != 4 {
 		t.Errorf("%d audit entries, want 4", n)
+	}
+}
+
+func TestOtherPeoplesExpiryAndPassword(t *testing.T) {
+	s, admin, ali, sara := start(t)
+	link := create(t, s, ali, Input{Slug: "sale"})
+	const fallback = "https://example.com/private-fallback"
+	change := Input{Destination: page, Expires: "2099-01-01T12:00", Fallback: fallback, Password: "open sesame"}
+	check(t, "admin", s.Edit(t.Context(), admin, link.ID, change))
+	got, err := s.Get(t.Context(), ali, link.ID)
+	if err != nil || got.ExpiresAt == nil || got.FallbackURL != fallback || !got.HasPassword {
+		t.Fatalf("after the admin's change: %+v, %v", got, err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM audit_log WHERE event = 'link_edited' AND user_id = $1 AND target = $2",
+		admin.ID, fmt.Sprintf("%d sale", link.ID)); n != 1 {
+		t.Errorf("%d audit entries", n)
+	}
+	if n := count(t, s, "SELECT count(*) FROM audit_log a WHERE a::text LIKE '%sesame%' OR a::text LIKE '%private-fallback%'"); n != 0 {
+		t.Error("the audit log holds the password or the fallback address")
+	}
+
+	hash := *storedHash(t, s, link.ID)
+	entries := count(t, s, "SELECT count(*) FROM audit_log")
+	for what, in := range map[string]Input{
+		"expiry":          {Destination: page},
+		"fallback":        {Destination: page, Expires: "2099-01-01T12:00", Fallback: "https://example.com/other"},
+		"password":        {Destination: page, Expires: "2099-01-01T12:00", Fallback: fallback, Password: "other one"},
+		"remove password": {Destination: page, Expires: "2099-01-01T12:00", Fallback: fallback, RemovePassword: true},
+	} {
+		if err := s.Edit(t.Context(), sara, link.ID, in); !errors.Is(err, users.ErrNotFound) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	after, _ := s.Get(t.Context(), ali, link.ID)
+	if !after.ExpiresAt.Equal(*got.ExpiresAt) || after.FallbackURL != fallback || *storedHash(t, s, link.ID) != hash ||
+		count(t, s, "SELECT count(*) FROM audit_log") != entries {
+		t.Error("someone without access changed the link")
 	}
 }
