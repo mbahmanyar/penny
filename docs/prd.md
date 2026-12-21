@@ -89,7 +89,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 
 1. Emails are trimmed, lowercased and unique. Passwords have at least 10 characters, are checked against a common-password list, and are hashed with argon2id.
 2. Login errors never reveal whether an email exists.
-3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. The limit is not per email alone, so a stranger cannot lock the admin out.
+3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP. The limit is not per email alone, so a stranger cannot lock the admin out.
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”.
 6. Every state-changing browser request has CSRF protection.
@@ -211,7 +211,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 
 ### Server
 
-- Docker Compose runs `app` and `postgres`, with an optional `caddy` profile for HTTPS. If the server already has a reverse proxy, leave Caddy off. Postgres is not exposed to the internet.
+- Docker Compose runs `app` and `postgres`, with an optional `caddy` profile for HTTPS. If the server already has a reverse proxy, such as the one Dokploy runs, leave Caddy off; Penny then uses neither port 80 nor 443. Postgres is not exposed to the internet.
 - The app listens on plain HTTP behind the proxy, runs migrations at startup, and has a `/healthz` endpoint that checks the database.
 - Configuration is by environment variables only, with a documented `.env.example`. The app refuses to start if a required one is missing.
 - **Domain change**: short links work on any host that reaches the server, so an old domain keeps working while it still points there. The dashboard and API answer only on the `BASE_URL` host.
