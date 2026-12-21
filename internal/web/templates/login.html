@@ -1,0 +1,13 @@
+{{define "content"}}
+<div class="card">
+  <h1>Log in</h1>
+  {{template "problems" .Data}}
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{.Data.Values.Get "next"}}">
+    {{template "field" (.Data.Field "email" "Email" "email" "username" "")}}
+    {{template "field" (.Data.Field "password" "Password" "password" "current-password" "")}}
+    <button class="button wide" type="submit">Log in</button>
+  </form>
+  <p class="muted below">Forgot your password? Ask your admin for a new set-password link.</p>
+</div>
+{{end}}

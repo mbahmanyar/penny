@@ -31,7 +31,7 @@ It is a personal project first. The code may be published on GitHub, so the repo
 | Redirect latency at the server | p95 under 20 ms at 100 redirects per second on a small VPS |
 | Click events lost under normal load | under 0.1% |
 | Fresh clone to running app | under 10 minutes with Docker Compose |
-| Tests | Redirect rules, permissions, auth and click counting are covered; CI is green |
+| Tests | Redirect rules, permissions, auth and click counting are covered; all checks pass before a merge |
 
 ## Scope
 
@@ -89,7 +89,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 
 1. Emails are trimmed, lowercased and unique. Passwords have at least 10 characters, are checked against a common-password list, and are hashed with argon2id.
 2. Login errors never reveal whether an email exists.
-3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. The limit is not per email alone, so a stranger cannot lock the admin out.
+3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP. The limit is not per email alone, so a stranger cannot lock the admin out.
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”.
 6. Every state-changing browser request has CSRF protection.
@@ -211,7 +211,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 
 ### Server
 
-- Docker Compose runs `app` and `postgres`, with an optional `caddy` profile for HTTPS. If the server already has a reverse proxy, leave Caddy off. Postgres is not exposed to the internet.
+- Docker Compose runs `app` and `postgres`, with an optional `caddy` profile for HTTPS. If the server already has a reverse proxy, such as the one Dokploy runs, leave Caddy off; Penny then uses neither port 80 nor 443. Postgres is not exposed to the internet.
 - The app listens on plain HTTP behind the proxy, runs migrations at startup, and has a `/healthz` endpoint that checks the database.
 - Configuration is by environment variables only, with a documented `.env.example`. The app refuses to start if a required one is missing.
 - **Domain change**: short links work on any host that reaches the server, so an old domain keeps working while it still points there. The dashboard and API answer only on the `BASE_URL` host.
@@ -220,7 +220,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 ### Public repository
 
 - MIT licence. No real domains, server addresses, keys or data in code, tests, docs, screenshots or git history.
-- CI runs lint, tests, a secret scan and an image build on every push.
+- Lint, tests, a secret scan and an image build pass before every merge. They are run by hand with the commands in the README; there is no CI service.
 
 ## Technical design
 
@@ -231,7 +231,7 @@ Penny is a monolith: one Go binary serves the dashboard, redirects and API, with
 - Current stable Go, Gin for routing and middleware, `pgx` with `sqlc`, `golang-migrate`, `log/slog` JSON logs.
 - Frontend: Go `html/template`, htmx, hand-written CSS and uPlot, embedded in the binary. No Node build step. See Frontend below.
 - `golang.org/x/oauth2` and `go-oidc` for Google; the official Go SDK for MCP; a QR library that supports both PNG and SVG.
-- GitHub Actions for CI; Linux amd64 and arm64 images.
+- Linux amd64 and arm64 images.
 
 ### Frontend
 
@@ -296,7 +296,7 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 
 Each milestone is one Spec Kit feature, deployable on its own.
 
-1. **001 Foundation**: project skeleton, config, migrations, Docker Compose, CI, CDN and proxy settings, base styles and components, first-run admin, users, sign-in (A).
+1. **001 Foundation**: project skeleton, config, migrations, Docker Compose, CDN and proxy settings, base styles and components, first-run admin, users, sign-in (A).
 2. **002 Links**: create, tags, UTM, redirects, dashboard, admin view (B, C). Usable from here.
 3. **003 QR, expiry and password** (D, E).
 4. **004 Analytics**: click pipeline, GeoLite2, charts, CSV (F). Until then, clicks are not recorded.

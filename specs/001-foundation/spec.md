@@ -203,6 +203,10 @@ address, and check which address the sign-in limit counts.
    **Then** it works without a code change.
 4. **Given** a CDN or header is configured without any trusted ranges, **When** Penny starts, **Then** it refuses
    and explains why.
+5. **Given** a server that already has a reverse proxy, such as the one Dokploy runs, **When** the operator starts Penny
+   without the supplied HTTPS proxy, **Then** Penny works behind the existing one and does not use ports 80 or 443.
+6. **Given** a proxy sits in front but the proxy settings are missing or do not match it, **When** requests arrive, **Then** the
+   log warns once that visitors may be counted as one address, and names the settings to check.
 
 ---
 
@@ -256,7 +260,8 @@ management on a phone-sized screen and with only a keyboard.
 - **FR-004**: Database changes MUST be applied automatically at startup, before any request is served.
 - **FR-005**: Penny MUST offer a health check that needs no sign-in and reports whether the database is reachable.
 - **FR-006**: The database MUST NOT be reachable from outside the server in the supplied setup.
-- **FR-007**: The supplied setup MUST include an optional HTTPS proxy that is off by default.
+- **FR-007**: The supplied setup MUST include an optional HTTPS proxy that is off by default. Without it, Penny MUST work
+  behind a reverse proxy that already exists on the server and MUST NOT use ports 80 or 443.
 - **FR-008**: On shutdown, Penny MUST finish requests in progress, within a time limit, before it stops.
 
 **First run**
@@ -283,7 +288,7 @@ management on a phone-sized screen and with only a keyboard.
   immediately.
 - **FR-019**: The last active admin MUST NOT be removed, deactivated or demoted, even by simultaneous requests.
 - **FR-020**: Only admins may manage users. For anyone else, these pages MUST look as if they do not exist.
-- **FR-021**: A server command MUST create a set-password link for an existing, active account.
+- **FR-021**: A server command MUST create a set-password link for any existing account that is not deactivated.
 
 **Sign-in and sessions**
 
@@ -292,12 +297,13 @@ management on a phone-sized screen and with only a keyboard.
 - **FR-023**: Sign-in failures MUST NOT reveal whether an account exists, by wording or by a noticeable
   difference in response time.
 - **FR-024**: Failed sign-ins MUST be limited to 5 per email and address pair, and 20 per address, within
-  15 minutes.
+  15 minutes. For IPv6, a /64 block counts as one address.
 - **FR-025**: A session MUST end 30 days after sign-in regardless of activity, at sign-out, or when FR-018 or
   FR-026 applies.
 - **FR-026**: Changing or resetting a password MUST end all the person's other sessions. "Log out everywhere" MUST
   end every one.
-- **FR-027**: Changing one's own password MUST require the current password.
+- **FR-027**: Changing one's own password MUST require the current password. Wrong attempts MUST count towards the limits in
+  FR-024.
 - **FR-028**: Session cookies MUST be unreadable by scripts, not be sent with form submissions from other sites,
   and be sent only over HTTPS when the configured address is HTTPS.
 - **FR-029**: Every browser request that changes something MUST be protected against forgery from other sites.
@@ -308,9 +314,9 @@ management on a phone-sized screen and with only a keyboard.
   form, if stored at all, and MUST NOT appear in logs. The setup token at first run is the only exception.
 - **FR-031**: Visitor addresses MUST NOT be written to the database or the logs. They may be held in memory for the
   sign-in limits.
-- **FR-032**: Penny MUST record an audit entry for each successful sign-in, password change or reset, user added,
-  email change, role change, deactivation, reactivation, removal, and use of the recovery command. Each entry states who acted,
-  on whom, how (web or command line) and when. Entries MUST remain after the user is removed.
+- **FR-032**: Penny MUST record an audit entry for completed setup, each successful sign-in, password change or reset, user added,
+  email change, role change, deactivation, reactivation, removal, and set-password link created in the dashboard or by the
+  recovery command. Each entry states who acted, on whom, how (web or command line) and when. Entries MUST remain after the user is removed.
 - **FR-049**: Penny MUST record one audit entry each time a sign-in limit is reached. It MUST name the account when the
   email matches one, and MUST NOT contain the visitor address or the text that was typed.
 - **FR-033**: Every page MUST send protective headers that block framing by other sites and content from third
@@ -326,9 +332,12 @@ management on a phone-sized screen and with only a keyboard.
 - **FR-037**: When the header lists several addresses, Penny MUST use the last one that is not itself a trusted
   proxy. When the value is not a valid address, it MUST use the connection address.
 - **FR-038**: Penny MUST refuse to start when a CDN or header is configured without trusted ranges, or when
-  ArvanCloud is chosen without a header name, because its header is not yet confirmed.
-- **FR-039**: The documentation MUST cover a CDN alone, a local proxy alone and both together, and list the CDN
-  settings to check.
+  ArvanCloud is chosen without a header name, because its header is not yet confirmed. It MUST also refuse
+  trusted ranges without a CDN or header, since they would have no effect.
+- **FR-050**: Penny MUST log a warning, once per start and without any address, when a request carries a forwarding header
+  that is not used because no header is configured or the sender is not in a trusted range.
+- **FR-039**: The documentation MUST cover a CDN alone, a local proxy alone, both together, and a server that already
+  has a reverse proxy such as Dokploy's. It MUST list the CDN settings to check.
 
 **Look and accessibility**
 
@@ -345,8 +354,8 @@ management on a phone-sized screen and with only a keyboard.
 
 **Quality and publishing**
 
-- **FR-046**: Every push MUST be checked automatically by lint, tests, a secret scan and an image build for both
-  common server processor types (amd64 and arm64).
+- **FR-046**: The README MUST give the commands for lint, tests, a secret scan and an image build for both common server
+  processor types (amd64 and arm64). All of them MUST pass before a merge.
 - **FR-047**: The repository MUST contain an MIT licence and short instructions for a first run, and MUST NOT contain
   real domains, server addresses, credentials or personal data.
 - **FR-048**: Automated tests MUST cover setup, sign-in, sign-in limits, sessions, permissions, the last-admin rule and
@@ -401,7 +410,7 @@ management on a phone-sized screen and with only a keyboard.
 - The audit log has no page in the dashboard; the operator reads it from the database.
 - Single failed sign-ins are not written to the audit log; only a reached limit is (FR-049).
 - Sign-in limits are kept in memory, so a restart clears them.
-- The recovery command works for any active account, not only admins.
+- The recovery command works for any account that is not deactivated, not only admins.
 
 **Dependencies**
 

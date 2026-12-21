@@ -1,0 +1,27 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - sqlclosecheck
+  settings:
+    depguard:
+      rules:
+        gin-only-in-web:
+          files:
+            - "!**/internal/web/**"
+          deny:
+            - pkg: github.com/gin-gonic/gin
+              desc: only internal/web may use Gin
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, gosec, noctx]
+formatters:
+  enable:
+    - gofmt

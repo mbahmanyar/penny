@@ -1,0 +1,28 @@
+{{define "content"}}
+<div class="head">
+  <h1>Users</h1>
+  <a class="button" href="/app/users/new">Add user</a>
+</div>
+{{- if .Data.Done}}
+<p class="notice good" role="status">{{.Data.Done}}</p>
+{{- end}}
+<div class="card">
+  <table>
+    <thead>
+      <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Added</th><th scope="col">Action</th></tr>
+    </thead>
+    <tbody>
+      {{- range .Data.Users}}
+      <tr>
+        <td class="long"><strong>{{.Name}}</strong></td>
+        <td class="long">{{.Email}}</td>
+        <td>{{if .IsAdmin}}Admin{{else}}User{{end}}</td>
+        <td>{{template "status" .}}</td>
+        <td><time datetime="{{.CreatedAt.UTC.Format "2006-01-02"}}">{{.CreatedAt.UTC.Format "2 Jan 2006"}}</time></td>
+        <td><a href="/app/users/{{.ID}}/edit" aria-label="Edit {{.Name}}">Edit</a></td>
+      </tr>
+      {{- end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

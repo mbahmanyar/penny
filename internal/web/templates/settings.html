@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>Settings</h1>
+{{- if .Data.Changed}}
+<p class="notice good" role="status">Your password is changed. Your other devices are logged out.</p>
+{{- end}}
+<section class="card">
+  <h2>Your account</h2>
+  <p>{{.User.Name}}<br><span class="muted">{{.User.Email}}</span></p>
+  <p class="muted">An admin can correct your name or email.</p>
+</section>
+<section class="card">
+  <h2>Change password</h2>
+  {{template "problems" .Data}}
+  <form class="short" method="post" action="/app/settings/password">
+    {{template "field" (.Data.Field "current_password" "Current password" "password" "current-password" "")}}
+    {{template "field" (.Data.Field "password" "New password" "password" "new-password" "At least 10 characters.")}}
+    <button class="button" type="submit">Change password</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Devices</h2>
+  <p>Lost a device? This logs you out everywhere, including here.</p>
+  <form method="post" action="/app/settings/logout-everywhere">
+    <button class="button danger" type="submit">Log out everywhere</button>
+  </form>
+</section>
+{{end}}
