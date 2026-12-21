@@ -119,6 +119,17 @@ type linkFormData struct {
 	Done    string
 }
 
+// fallbackAlone explains a fallback address that is saved without an expiry.
+const fallbackAlone = "This has no effect until an expiry is set."
+
+// FallbackHint explains the fallback field, and warns when it has no effect.
+func (d linkFormData) FallbackHint() string {
+	if strings.TrimSpace(d.Values.Get("fallback_url")) != "" && strings.TrimSpace(d.Values.Get("expires_at")) == "" {
+		return fallbackAlone
+	}
+	return "Where visitors go once the link has expired, for example a page with current offers."
+}
+
 // preview is where visitors would be sent, or a hint.
 type preview struct{ Address, Hint string }
 
@@ -129,6 +140,7 @@ func linkInput(values url.Values) links.Input {
 			Source: values.Get("utm_source"), Medium: values.Get("utm_medium"), Campaign: values.Get("utm_campaign"),
 			Term: values.Get("utm_term"), Content: values.Get("utm_content"),
 		},
+		Expires: values.Get("expires_at"), Fallback: values.Get("fallback_url"),
 	}
 }
 
@@ -199,7 +211,10 @@ func (s *Server) editLinkForm(c *gin.Context) {
 	if !ok {
 		return
 	}
-	values := url.Values{"destination": {link.Destination}, "title": {link.Title}, "tags": {strings.Join(link.Tags, ", ")}}
+	values := url.Values{
+		"destination": {link.Destination}, "title": {link.Title}, "tags": {strings.Join(link.Tags, ", ")},
+		"expires_at": {links.ExpiryText(link.ExpiresAt, s.zone)}, "fallback_url": {link.FallbackURL},
+	}
 	for _, p := range link.UTM.Params() {
 		values.Set(p.Name, p.Value)
 	}
@@ -295,6 +310,9 @@ type linkPageData struct {
 	Sizes   []int
 	Done    string
 }
+
+// FallbackAlone is shown beside a fallback address without an expiry.
+func (linkPageData) FallbackAlone() string { return fallbackAlone }
 
 // showLink is the link's own page, with its QR code.
 func (s *Server) showLink(c *gin.Context) {

@@ -28,6 +28,14 @@
     <dt>Tags</dt>
     <dd>{{range $l.Tags}}<a class="badge off" href="/app?tag={{.}}">{{.}}</a> {{end}}</dd>
     {{- end}}
+    {{- if $l.ExpiresAt}}
+    <dt>{{if eq (status $l) "expired"}}Expired{{else}}Expires{{end}}</dt>
+    <dd>{{when $l.ExpiresAt}} ({{zone}})</dd>
+    {{- end}}
+    {{- if $l.FallbackURL}}
+    <dt>After it expires</dt>
+    <dd class="wrap">{{$l.FallbackURL}}{{if not $l.ExpiresAt}}<br><span class="muted">{{$d.FallbackAlone}}</span>{{end}}</dd>
+    {{- end}}
     <dt>Created</dt>
     <dd>{{when $l.CreatedAt}}</dd>
   </dl>

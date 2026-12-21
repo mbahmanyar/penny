@@ -37,6 +37,13 @@
         {{template "field" (.Data.Optional "utm_content" "Content" "")}}
       </div>
     </fieldset>
+    <fieldset>
+      <legend>When it ends (optional)</legend>
+      <div class="columns">
+        {{template "field" (.Data.Moment "expires_at" (printf "Expires at (%s)" zone) "From then on, visitors go to the fallback address, or see that the link is no longer available.")}}
+        {{template "field" (.Data.Optional "fallback_url" "Fallback address" .Data.FallbackHint)}}
+      </div>
+    </fieldset>
     <h2 id="preview-title">Visitors will arrive at</h2>
     <div class="preview" role="status" aria-labelledby="preview-title" hx-post="/app/links/preview" hx-include="#link-form"
       hx-trigger="input delay:300ms from:#link-form" hx-sync="this:replace">{{template "preview" .Data.Preview}}</div>

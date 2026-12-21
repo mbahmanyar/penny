@@ -27,6 +27,8 @@ func (s *Server) followLink(c *gin.Context) {
 		s.unknownPage(c)
 	case errors.Is(err, links.ErrDisabled):
 		s.visitorPage(c, http.StatusGone, "Link no longer available", "This link has been switched off.")
+	case errors.Is(err, links.ErrExpired):
+		s.visitorPage(c, http.StatusGone, "Link no longer available", "This link has expired.")
 	default:
 		s.log.Error("short link failed", "request_id", c.GetString(requestIDKey), "error", err)
 		s.visitorPage(c, http.StatusServiceUnavailable, "Temporarily unavailable",

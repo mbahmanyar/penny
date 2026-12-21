@@ -23,7 +23,13 @@ type Input struct {
 	Title       string
 	Tags        string // separated by commas
 	UTM         destination.UTM
+	// Expires is typed as ExpiryLayout in the instance time zone; empty means
+	// none. Fallback is where visitors go once the link has expired.
+	Expires  string
+	Fallback string
 }
+
+const pastExpiry = "Choose a time in the future."
 
 // clean checks the input, apart from the slug, and returns it as it is stored.
 func (s *Service) clean(in Input) (Link, users.FieldErrors) {
@@ -50,6 +56,17 @@ func (s *Service) clean(in Input) (Link, users.FieldErrors) {
 	for _, p := range link.UTM.Params() {
 		if text := textProblem(p.Value); text != "" {
 			problems[p.Name] = text
+		}
+	}
+
+	if link.ExpiresAt, text = readExpiry(in.Expires, s.zone); text != "" {
+		problems["expires_at"] = text
+	}
+	// A fallback address follows the rules of a destination. It is kept even
+	// without an expiry, so that removing one for a while does not lose it.
+	if link.FallbackURL = strings.TrimSpace(in.Fallback); link.FallbackURL != "" {
+		if text := destination.Check(link.FallbackURL, s.ownHost); text != "" {
+			problems["fallback_url"] = text
 		}
 	}
 	return link, problems

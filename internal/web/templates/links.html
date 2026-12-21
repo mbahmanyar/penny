@@ -29,6 +29,7 @@
       <option value="">Any</option>
       <option value="active"{{if eq $d.Filter.Status "active"}} selected{{end}}>Active</option>
       <option value="disabled"{{if eq $d.Filter.Status "disabled"}} selected{{end}}>Disabled</option>
+      <option value="expired"{{if eq $d.Filter.Status "expired"}} selected{{end}}>Expired</option>
     </select>
   </div>
   <div class="field">
@@ -85,7 +86,8 @@
         <td>
           {{- range .Tags}}<a class="badge off" href="{{$d.TagURL .}}">{{.}}</a> {{end -}}
         </td>
-        <td>{{template "link-status" (status .)}}</td>
+        <td>{{template "link-status" (status .)}}
+          {{- with .ExpiresAt}}<br><span class="muted small">Until {{when .}}</span>{{end}}</td>
         <td><time datetime="{{isoDay .CreatedAt}}">{{day .CreatedAt}}</time></td>
         <td>
           <div class="row-actions">

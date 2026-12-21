@@ -39,6 +39,7 @@ type field struct {
 
 	Optional bool
 	List     string // the ID of a list of suggestions
+	Step     string // for a date and time: "60" means whole minutes
 }
 
 // Field prepares one input. A password is never sent back to the browser.
@@ -54,6 +55,13 @@ func (f form) Field(name, label, kind, autocomplete, hint string) field {
 func (f form) Optional(name, label, hint string) field {
 	out := f.Field(name, label, "text", "off", hint)
 	out.Optional = true
+	return out
+}
+
+// Moment is an optional date and time, to the minute.
+func (f form) Moment(name, label, hint string) field {
+	out := f.Optional(name, label, hint)
+	out.Type, out.Step = "datetime-local", "60"
 	return out
 }
 

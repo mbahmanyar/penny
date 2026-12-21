@@ -39,7 +39,7 @@ type Filter struct {
 // Clean returns the filter as it is applied for this person.
 func (f Filter) Clean(actor users.User) Filter {
 	f.Search, f.Tag = searchable(f.Search), cleanTag(searchable(f.Tag))
-	if f.Status != StatusActive && f.Status != StatusDisabled {
+	if f.Status != StatusActive && f.Status != StatusDisabled && f.Status != StatusExpired {
 		f.Status = ""
 	}
 	if f.Sort != SortOldest && f.Sort != SortTitle && f.Sort != SortTitleDesc {

@@ -21,6 +21,9 @@ import (
 // ErrDisabled means that a link exists but is switched off.
 var ErrDisabled = errors.New("this link is disabled")
 
+// ErrExpired means that a link has expired and has no fallback address.
+var ErrExpired = errors.New("this link has expired")
+
 // Link is a short address that leads to a destination.
 type Link struct {
 	ID          int64
@@ -89,6 +92,9 @@ const randomTries = 10
 // in the input, it gets a random one.
 func (s *Service) Create(ctx context.Context, actor users.User, in Input) (Link, error) {
 	link, problems := s.clean(in)
+	if link.ExpiresAt != nil && !link.ExpiresAt.After(s.now()) {
+		problems["expires_at"] = pastExpiry
+	}
 	slug := strings.ToLower(strings.TrimSpace(in.Slug))
 	if slug != "" {
 		if text := slugProblem(slug); text != "" {
@@ -122,6 +128,7 @@ func (s *Service) Create(ctx context.Context, actor users.User, in Input) (Link,
 func (s *Service) insert(ctx context.Context, actor users.User, slug string, link Link) (Link, error) {
 	row, err := s.queries.CreateLink(ctx, sqlc.CreateLinkParams{
 		UserID: actor.ID, Slug: slug, Destination: link.Destination, Title: link.Title, Tags: link.Tags, Utm: link.UTM,
+		ExpiresAt: link.ExpiresAt, FallbackUrl: link.FallbackURL,
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // foreign key violation: the owner was just removed
@@ -145,9 +152,10 @@ func (s *Service) Get(ctx context.Context, actor users.User, id int64) (Link, er
 	return fromRow(row.Link, row.OwnerName), nil
 }
 
-// Follow returns the address that a visitor of this slug is sent to. It returns
-// users.ErrNotFound for an unknown or deleted link, and ErrDisabled for one
-// that is switched off.
+// Follow returns the address that a visitor of this slug is sent to. It checks,
+// in this order: users.ErrNotFound for an unknown or deleted link; ErrDisabled
+// for one that is switched off; for an expired one, its fallback address, or
+// ErrExpired without one; and otherwise the destination with its UTM fields.
 func (s *Service) Follow(ctx context.Context, slug string) (string, error) {
 	slug = strings.ToLower(slug)
 	if !slugForm.MatchString(slug) {
@@ -161,6 +169,11 @@ func (s *Service) Follow(ctx context.Context, slug string) (string, error) {
 		return "", err
 	case row.DisabledAt != nil:
 		return "", ErrDisabled
+	case row.ExpiresAt != nil && !row.ExpiresAt.After(s.now()):
+		if row.FallbackUrl == "" {
+			return "", ErrExpired
+		}
+		return destination.Final(row.FallbackUrl, destination.UTM{}), nil
 	}
 	return destination.Final(row.Destination, row.Utm), nil
 }
@@ -169,8 +182,10 @@ func (s *Service) Follow(ctx context.Context, slug string) (string, error) {
 // with the input.
 func (s *Service) Preview(in Input) (address string, problems users.FieldErrors) {
 	link, problems := s.clean(in)
-	for _, name := range []string{"title", "tags"} { // these do not change the address
-		delete(problems, name)
+	for name := range problems { // only these change the address
+		if name != "destination" && !strings.HasPrefix(name, "utm_") {
+			delete(problems, name)
+		}
 	}
 	if len(problems) > 0 {
 		return "", problems
