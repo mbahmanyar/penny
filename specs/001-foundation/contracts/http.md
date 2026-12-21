@@ -66,6 +66,6 @@ The two forms that create a link show it directly in their response, because it 
 | --- | --- | --- |
 | `Content-Security-Policy` | See research.md | Everywhere |
 | `X-Content-Type-Options` | `nosniff` | Everywhere |
-| `Referrer-Policy` | `no-referrer` | Everywhere |
+| `Referrer-Policy` | `same-origin` | Everywhere |
 | `Strict-Transport-Security` | One year, this host only | When `BASE_URL` is HTTPS |
 | `Cache-Control` | `private, no-store` | Everywhere except `/static` |

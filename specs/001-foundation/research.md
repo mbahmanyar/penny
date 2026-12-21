@@ -99,7 +99,8 @@ Versions were checked on 2026-12-21.
 - **Decision**: a request log line has the method, route pattern, status, duration, a request ID and the user ID. It never
   has the address, full path, query, headers or form values.
 - **Set-password links** contain a token in the path, so only the pattern `/set-password/:token` is logged. All pages send
-  `Referrer-Policy: no-referrer`.
+  `Referrer-Policy: same-origin`, so other sites never see a path. The stricter `no-referrer` would make browsers send
+  `Origin: null` with forms, and the forgery check would then refuse them on plain HTTP.
 - **Go's server log** can include connection addresses, so it is discarded. Panics are logged by our own recovery.
 - **Caddy**: access logs stay off, and request error logs, which contain addresses, are excluded.
 

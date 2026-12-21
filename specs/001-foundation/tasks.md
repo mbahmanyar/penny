@@ -20,12 +20,12 @@
 
 **Purpose**: A project that builds, tests and runs in containers.
 
-- [ ] T001 Create the Go module `penny` in `go.mod` (Go 1.27) with Gin 1.12, pgx 5.13, golang-migrate 4.20 and `golang.org/x/crypto` 0.62, and a minimal `cmd/penny/main.go` that builds
-- [ ] T002 [P] Add `.gitattributes` with `* text=auto eol=lf` and PNG marked binary, and an MIT `LICENSE` without personal data beyond the project name
-- [ ] T003 [P] Configure golangci-lint 2.16 in `.golangci.yml`, including a rule that only `internal/web` may import Gin
-- [ ] T004 [P] Configure sqlc 1.31 for pgx v5 in `sqlc.yaml`, reading `internal/db/migrations/` and `internal/db/queries/` and writing to `internal/db/sqlc/`
-- [ ] T005 [P] Create `compose.test.yaml` with PostgreSQL 18, a health check, a port on `127.0.0.1` and the matching `TEST_DATABASE_URL` in a comment
-- [ ] T006 [P] Create a multi-stage `Dockerfile`: cross-compile with `$BUILDPLATFORM` for amd64 and arm64, final Alpine image, non-root user, and a `.dockerignore` that excludes `.env`, `.git` and `*.mmdb`
+- [X] T001 Create the Go module `penny` in `go.mod` (Go 1.27) with Gin 1.12, pgx 5.13, golang-migrate 4.20 and `golang.org/x/crypto` 0.62, and a minimal `cmd/penny/main.go` that builds
+- [X] T002 [P] Add `.gitattributes` with `* text=auto eol=lf` and PNG marked binary, and an MIT `LICENSE` without personal data beyond the project name
+- [X] T003 [P] Configure golangci-lint 2.16 in `.golangci.yml`, including a rule that only `internal/web` may import Gin
+- [X] T004 [P] Configure sqlc 1.31 for pgx v5 in `sqlc.yaml`, reading `internal/db/migrations/` and `internal/db/queries/` and writing to `internal/db/sqlc/`
+- [X] T005 [P] Create `compose.test.yaml` with PostgreSQL 18, a health check, a port on `127.0.0.1` and the matching `TEST_DATABASE_URL` in a comment
+- [X] T006 [P] Create a multi-stage `Dockerfile`: cross-compile with `$BUILDPLATFORM` for amd64 and arm64, final Alpine image, non-root user, and a `.dockerignore` that excludes `.env`, `.git` and `*.mmdb`
 
 **Checkpoint**: `go build ./...` and `docker build .` succeed.
 
@@ -37,38 +37,38 @@
 
 ### Settings and database
 
-- [ ] T007 [P] Write tests for the core settings in `internal/config/config_test.go`: missing and invalid values are all reported in one message, and `DATABASE_URL` is never printed
-- [ ] T008 Implement `BASE_URL`, `DATABASE_URL` and `LISTEN_ADDR` in `internal/config/config.go` as described in `contracts/settings.md`, collecting every problem before returning (FR-002, FR-003)
-- [ ] T009 [P] Write the first migration in `internal/db/migrations/0001_foundation.up.sql`, wrapped in a transaction, with the four tables from data-model.md. `users`: email "Unique; trimmed and lowercase, enforced by a check; at most 254 characters", name "1 to 100 characters after trimming", role "`admin` or `user`", nullable `password_hash` and `deactivated_at`. `sessions` and `password_tokens`: `token_hash` primary key, `user_id` "deleted with the user; indexed". `audit_log`: `user_id` with "No foreign key, so it survives removal", source "`web` or `cli`"
-- [ ] T010 Implement connecting with a wait of up to 30 seconds and embedded migrations in `internal/db/db.go`; a failed or unfinished migration returns an error naming its version (FR-004; needs T009)
-- [ ] T011 Create a test helper in `internal/db/dbtest/dbtest.go` that makes one migrated database per test package from `TEST_DATABASE_URL`, fails when it is missing, and clears tables between tests (needs T010)
-- [ ] T012 Test in `internal/db/db_test.go` that migrations run on an empty database, do nothing the second time, and that the constraints from T009 reject bad rows (needs T011)
+- [X] T007 [P] Write tests for the core settings in `internal/config/config_test.go`: missing and invalid values are all reported in one message, and `DATABASE_URL` is never printed
+- [X] T008 Implement `BASE_URL`, `DATABASE_URL` and `LISTEN_ADDR` in `internal/config/config.go` as described in `contracts/settings.md`, collecting every problem before returning (FR-002, FR-003)
+- [X] T009 [P] Write the first migration in `internal/db/migrations/0001_foundation.up.sql`, wrapped in a transaction, with the four tables from data-model.md. `users`: email "Unique; trimmed and lowercase, enforced by a check; at most 254 characters", name "1 to 100 characters after trimming", role "`admin` or `user`", nullable `password_hash` and `deactivated_at`. `sessions` and `password_tokens`: `token_hash` primary key, `user_id` "deleted with the user; indexed". `audit_log`: `user_id` with "No foreign key, so it survives removal", source "`web` or `cli`"
+- [X] T010 Implement connecting with a wait of up to 30 seconds and embedded migrations in `internal/db/db.go`; a failed or unfinished migration returns an error naming its version (FR-004; needs T009)
+- [X] T011 Create a test helper in `internal/db/dbtest/dbtest.go` that makes one migrated database per test package from `TEST_DATABASE_URL`, fails when it is missing, and clears tables between tests (needs T010)
+- [X] T012 Test in `internal/db/db_test.go` that migrations run on an empty database, do nothing the second time, and that the constraints from T009 reject bad rows (needs T011)
 
 ### Accounts core
 
-- [ ] T013 [P] Add a list of common passwords of 10 characters or more in `internal/users/common_passwords.txt`, with its source and licence in `internal/users/common_passwords.LICENSE`
-- [ ] T014 [P] Write tests in `internal/users/password_test.go`: 9, 10, 128 and 129 characters, non-Latin characters counted as characters, common passwords in any letter case, right and wrong verification, and at most 4 hashes at once
-- [ ] T015 Implement password rules and argon2id (19 MiB, 2 passes, 1 thread, 16-byte salt, 32-byte key, parameters stored with the hash) in `internal/users/password.go`, with a dummy hash for unknown accounts (FR-022; needs T013)
-- [ ] T016 [P] Implement random 32-byte URL-safe tokens and SHA-256 hashing in `internal/users/token.go`, with tests in `internal/users/token_test.go`
-- [ ] T017 Write the shared queries in `internal/db/queries/users.sql`, `internal/db/queries/sessions.sql` and `internal/db/queries/audit.sql`, and generate `internal/db/sqlc/` (needs T004, T009)
-- [ ] T018 Create the service in `internal/users/service.go`: the `User` type with its worked-out status, errors (`ErrNotFound`, `ErrLastAdmin`, `ErrEmailTaken`, `ErrOwnAccount` and field errors), email and name clean-up, a transaction helper, the advisory lock for admin changes, and audit writing inside the caller's transaction (FR-014, FR-032; needs T017)
-- [ ] T019 Test sessions in `internal/users/session_test.go`: valid for exactly 30 days whatever the activity, refused for a deactivated user, only the hash is stored, and creation fails if the password hash changed since it was verified
-- [ ] T020 Implement creating, loading and ending sessions in `internal/users/session.go`, deleting expired rows at each sign-in (FR-025; needs T015, T016, T018)
+- [X] T013 [P] Add a list of common passwords of 10 characters or more in `internal/users/common_passwords.txt`, with its source and licence in `internal/users/common_passwords.LICENSE`
+- [X] T014 [P] Write tests in `internal/users/password_test.go`: 9, 10, 128 and 129 characters, non-Latin characters counted as characters, common passwords in any letter case, right and wrong verification, and at most 4 hashes at once
+- [X] T015 Implement password rules and argon2id (19 MiB, 2 passes, 1 thread, 16-byte salt, 32-byte key, parameters stored with the hash) in `internal/users/password.go`, with a dummy hash for unknown accounts (FR-022; needs T013)
+- [X] T016 [P] Implement random 32-byte URL-safe tokens and SHA-256 hashing in `internal/users/token.go`, with tests in `internal/users/token_test.go`
+- [X] T017 Write the shared queries in `internal/db/queries/users.sql`, `internal/db/queries/sessions.sql` and `internal/db/queries/audit.sql`, and generate `internal/db/sqlc/` (needs T004, T009)
+- [X] T018 Create the service in `internal/users/service.go`: the `User` type with its worked-out status, errors (`ErrNotFound` and field errors; US4 adds `ErrLastAdmin` and `ErrOwnAccount`), email and name clean-up, a transaction helper, the advisory lock for admin changes, and audit writing inside the caller's transaction (FR-014, FR-032; needs T017)
+- [X] T019 Test sessions in `internal/users/session_test.go`: valid for exactly 30 days whatever the activity, refused for a deactivated user, only the hash is stored, and creation fails if the password hash changed since it was verified
+- [X] T020 Implement creating, loading and ending sessions in `internal/users/session.go`, deleting expired rows at each sign-in (FR-025; needs T015, T016, T018)
 
 ### Web core and base look
 
-- [ ] T021 [P] Create `internal/web/static/app.css`: variables for colour, type and spacing in light and dark; buttons, forms with field errors, tables, badges and notices; visible focus; no sideways scrolling at 360 pixels (FR-040, FR-041, FR-043)
-- [ ] T022 Create the layout and partials in `internal/web/templates/layout.html` and `internal/web/templates/partials.html`, the error pages in `internal/web/templates/error.html`, and rendering in `internal/web/render.go`; templates are parsed at start-up and values typed into forms are kept except passwords (FR-045)
-- [ ] T023 [P] Write tests in `internal/web/middleware_test.go`: security headers, `private, no-store` outside `/static`, 404 on another host except `/healthz`, 403 for cross-origin changes, a 64 KB body limit, and log lines without address, full path, query, headers or form values, including after a panic, and a plain error page without internal details when the database fails while Penny runs
-- [ ] T024 Implement the Gin setup and middleware in `internal/web/server.go` and `internal/web/middleware.go`, in the order given under "Request flow" in plan.md, but only steps 1 to 4 (T027 adds session loading and T033 the setup redirect, each in its planned place), with Gin's logger, recovery, redirects and proxy handling off, and Go's server log discarded (FR-029 to FR-034; needs T022)
-- [ ] T025 Serve embedded files under `/static` with a content hash and one-year caching in `internal/web/static.go`, with tests in `internal/web/static_test.go` (FR-044; needs T024)
-- [ ] T026 Implement `/healthz` (200 `ok`, or 503 without details) in `internal/web/health.go`, with tests for both in `internal/web/health_test.go` (FR-005; needs T024)
-- [ ] T027 Implement the session cookie in `internal/web/session.go`: `__Host-penny_session` on HTTPS and `penny_session` otherwise, `HttpOnly`, `SameSite=Lax`, and loading the user on every `/app` request, with tests in `internal/web/session_test.go` that include a form submitted after the session ended (leads to sign-in, changes nothing) (FR-028; needs T020, T024)
-- [ ] T028 Connect settings, database, service and web server in `cmd/penny/main.go`, with server timeouts and a shutdown that gives requests 10 seconds to finish (FR-008; needs T008, T010, T026, T027)
+- [X] T021 [P] Create `internal/web/static/app.css`: variables for colour, type and spacing in light and dark; buttons, forms with field errors, tables, badges and notices; visible focus; no sideways scrolling at 360 pixels (FR-040, FR-041, FR-043)
+- [X] T022 Create the layout and partials in `internal/web/templates/layout.html` and `internal/web/templates/partials.html`, the error pages in `internal/web/templates/error.html`, and rendering in `internal/web/render.go`; templates are parsed at start-up and values typed into forms are kept except passwords (FR-045)
+- [X] T023 [P] Write tests in `internal/web/middleware_test.go`: security headers, `private, no-store` outside `/static`, 404 on another host except `/healthz`, 403 for cross-origin changes, a 64 KB body limit, and log lines without address, full path, query, headers or form values, including after a panic, and a plain error page without internal details when the database fails while Penny runs
+- [X] T024 Implement the Gin setup and middleware in `internal/web/server.go` and `internal/web/middleware.go`, in the order given under "Request flow" in plan.md, but only steps 1 to 4 (T027 adds session loading and T033 the setup redirect, each in its planned place), with Gin's logger, recovery, redirects and proxy handling off, and Go's server log discarded (FR-029 to FR-034; needs T022)
+- [X] T025 Serve embedded files under `/static` with a content hash and one-year caching in `internal/web/static.go`, with tests in `internal/web/static_test.go` (FR-044; needs T024)
+- [X] T026 Implement `/healthz` (200 `ok`, or 503 without details) in `internal/web/health.go`, with tests for both in `internal/web/health_test.go` (FR-005; needs T024)
+- [X] T027 Implement the session cookie in `internal/web/session.go`: `__Host-penny_session` on HTTPS and `penny_session` otherwise, `HttpOnly`, `SameSite=Lax`, and loading the user on every `/app` request, with tests in `internal/web/session_test.go` that include a form submitted after the session ended (leads to sign-in, changes nothing) (FR-028; needs T020, T024)
+- [X] T028 Connect settings, database, service and web server in `cmd/penny/main.go`, with server timeouts and a shutdown that gives requests 10 seconds to finish (FR-008; needs T008, T010, T026, T027)
 
 ### Continuous checks
 
-- [ ] T029 Create `.github/workflows/ci.yml`, run on every push: golangci-lint, `go test -race ./...` with a Postgres service, `sqlc diff`, gitleaks 8.30 over the full history, and an image build for amd64 and arm64 (FR-046)
+- [X] T029 Create `.github/workflows/ci.yml`, run on every push: golangci-lint, `go test -race ./...` with a Postgres service, `sqlc diff`, gitleaks 8.30 over the full history, and an image build for amd64 and arm64 (FR-046)
 
 **Checkpoint**: Penny starts, migrates, answers `/healthz` and shows a styled 404. All tests pass.
 
@@ -82,18 +82,18 @@
 
 ### Tests
 
-- [ ] T030 [P] [US1] Test setup rules in `internal/users/setup_test.go`: a wrong or missing token creates nothing, two simultaneous submissions create one admin, a restart replaces the token, and it is refused forever once an admin exists
-- [ ] T031 [P] [US1] Test the pages in `internal/web/setup_test.go`: every page leads to `/setup` while no admin exists, 422 with field errors, sign-in after success, and 404 for GET and POST afterwards
+- [X] T030 [P] [US1] Test setup rules in `internal/users/setup_test.go`: a wrong or missing token creates nothing, two simultaneous submissions create one admin, a restart replaces the token, and it is refused forever once an admin exists
+- [X] T031 [P] [US1] Test the pages in `internal/web/setup_test.go`: every page leads to `/setup` while no admin exists, 422 with field errors, sign-in after success, and 404 for GET and POST afterwards
 
 ### Implementation
 
-- [ ] T032 [US1] Implement the setup token (memory only, new on each start) and creating the first admin under the advisory lock in `internal/users/setup.go` (FR-009 to FR-011)
-- [ ] T033 [US1] Implement GET and POST `/setup` and the redirect to it in `internal/web/setup.go`, with `internal/web/templates/setup.html` (needs T032)
-- [ ] T034 [US1] Add the start page at `/app`, the redirect from `/`, and navigation in `internal/web/home.go` and `internal/web/templates/home.html`
-- [ ] T035 [US1] Print the setup token and address at start-up only while no admin exists, in `cmd/penny/main.go` (needs T032)
-- [ ] T036 [US1] Create `compose.yaml` with `app` and `postgres` 18: data at `/var/lib/postgresql`, no published database port, the app on `127.0.0.1`, health checks using `wget` and `pg_isready`, and 20 seconds to stop. Use `PUBLISH_ADDR` and `NETWORK_RANGE` with their defaults, reach the database as `penny-postgres`, and set no container names (FR-001, FR-006, FR-007)
-- [ ] T037 [P] [US1] Create `.env.example` with the settings that work so far (`BASE_URL`, `LISTEN_ADDR`, `POSTGRES_PASSWORD`, `PUBLISH_ADDR`, `NETWORK_RANGE`) and placeholder values only (FR-002)
-- [ ] T038 [US1] Write the first-run steps in `README.md` and follow them from a fresh clone (FR-047, SC-001; needs T036, T037)
+- [X] T032 [US1] Implement the setup token (memory only, new on each start) and creating the first admin under the advisory lock in `internal/users/setup.go` (FR-009 to FR-011)
+- [X] T033 [US1] Implement GET and POST `/setup` and the redirect to it in `internal/web/setup.go`, with `internal/web/templates/setup.html` (needs T032)
+- [X] T034 [US1] Add the start page at `/app`, the redirect from `/`, and navigation in `internal/web/home.go` and `internal/web/templates/home.html`
+- [X] T035 [US1] Print the setup token and address at start-up only while no admin exists, in `cmd/penny/main.go` (needs T032)
+- [X] T036 [US1] Create `compose.yaml` with `app` and `postgres` 18: data at `/var/lib/postgresql`, no published database port, the app on `127.0.0.1`, health checks using `wget` and `pg_isready`, and 20 seconds to stop. Use `PUBLISH_ADDR` and `NETWORK_RANGE` with their defaults, reach the database as `penny-postgres`, and set no container names (FR-001, FR-006, FR-007)
+- [X] T037 [P] [US1] Create `.env.example` with the settings that work so far (`BASE_URL`, `LISTEN_ADDR`, `POSTGRES_PASSWORD`, `PUBLISH_ADDR`, `NETWORK_RANGE`) and placeholder values only (FR-002)
+- [X] T038 [US1] Write the first-run steps in `README.md` and follow them from a fresh clone (FR-047, SC-001; needs T036, T037)
 
 **Checkpoint**: Story 1 works alone. This is the MVP.
 
