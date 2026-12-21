@@ -10,6 +10,13 @@ services:
     environment:
       BASE_URL: ${BASE_URL:?set BASE_URL in .env}
       DATABASE_URL: postgres://penny:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@penny-postgres:5432/penny?sslmode=disable
+      PROXY_PROVIDER: ${PROXY_PROVIDER:-}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      BRAND_ACCENT_COLOR: ${BRAND_ACCENT_COLOR:-}
+      BRAND_LOGO_PATH: ${BRAND_LOGO_PATH:-}
+    volumes:
+      - ${BRAND_DIR:-./brand}:/brand:ro
     ports:
       - "${PUBLISH_ADDR:-127.0.0.1:8080}:8080"
     networks: [penny]
@@ -43,6 +50,25 @@ services:
       start_interval: 1s
     stop_grace_period: 20s
 
+  # Optional HTTPS for a server without a reverse proxy. Turn it on with
+  # COMPOSE_PROFILES=caddy, and leave it off if something else, such as Dokploy,
+  # already uses ports 80 and 443.
+  caddy:
+    profiles: [caddy]
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      BASE_URL: ${BASE_URL}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    networks: [penny]
+
 networks:
   penny:
     ipam:
@@ -51,3 +77,4 @@ networks:
 
 volumes:
   postgres:
+  caddy:
