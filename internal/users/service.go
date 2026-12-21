@@ -27,6 +27,13 @@ const (
 // may not know that it does.
 var ErrNotFound = errors.New("not found")
 
+// These errors say why a change to an account was refused.
+var (
+	ErrLastAdmin   = errors.New("the last active admin cannot be removed, deactivated or demoted")
+	ErrOwnAccount  = errors.New("you cannot remove your own account")
+	ErrDeactivated = errors.New("this account is deactivated")
+)
+
 // FieldErrors explains what is wrong with a form, by field name.
 type FieldErrors map[string]string
 
@@ -90,6 +97,7 @@ type Service struct {
 	pool    *pgxpool.Pool
 	queries *sqlc.Queries
 	hasher  *hasher
+	limiter *limiter
 	now     func() time.Time
 
 	setupTokenHash []byte
@@ -98,7 +106,9 @@ type Service struct {
 
 // NewService returns a service that stores its data in the given database.
 func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{pool: pool, queries: sqlc.New(pool), hasher: newHasher(), now: time.Now}
+	s := &Service{pool: pool, queries: sqlc.New(pool), hasher: newHasher(), now: time.Now}
+	s.limiter = newLimiter(func() time.Time { return s.now() })
+	return s
 }
 
 func (s *Service) inTx(ctx context.Context, fn func(q *sqlc.Queries) error) error {
@@ -109,17 +119,65 @@ func (s *Service) inTx(ctx context.Context, fn func(q *sqlc.Queries) error) erro
 // admin takes first, so that two of them can never run at the same time.
 const adminLock = 0x70656e6e79
 
+// adminTx runs a change that only an admin may make. It checks the admin again
+// inside the transaction, in case their own access has just changed.
+func (s *Service) adminTx(ctx context.Context, actor User, fn func(q *sqlc.Queries) error) error {
+	if !actor.IsAdmin() {
+		return ErrNotFound
+	}
+	return s.inTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.LockAdminChanges(ctx, adminLock); err != nil {
+			return err
+		}
+		current, err := found(q.GetUser(ctx, actor.ID))
+		if err != nil {
+			return err
+		}
+		if !current.IsAdmin() || current.Status() != StatusActive {
+			return ErrNotFound
+		}
+		return fn(q)
+	})
+}
+
+// found turns a query result into a User, or ErrNotFound if there was none.
+func found(row sqlc.User, err error) (User, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	return fromRow(row), nil
+}
+
 const (
 	sourceWeb = "web"
-
-	eventSetupCompleted = "setup_completed"
+	sourceCLI = "cli"
 )
 
-// target describes an account in the audit log.
-func target(u User) *string {
-	text := fmt.Sprintf("%d %s", u.ID, u.Email)
-	return &text
+const (
+	eventSetupCompleted      = "setup_completed"
+	eventLogin               = "login"
+	eventLoginLimitReached   = "login_limit_reached"
+	eventPasswordChanged     = "password_changed"
+	eventPasswordSet         = "password_set"
+	eventPasswordLinkCreated = "password_link_created"
+	eventUserCreated         = "user_created"
+	eventUserRemoved         = "user_removed"
+	eventEmailChanged        = "email_changed"
+	eventRoleChanged         = "role_changed_to_" // followed by the role
+	eventUserDeactivated     = "user_deactivated"
+	eventUserReactivated     = "user_reactivated"
+)
+
+// audit records something done through the web pages.
+func audit(ctx context.Context, q *sqlc.Queries, actor User, event, target string) error {
+	return q.WriteAudit(ctx, sqlc.WriteAuditParams{UserID: &actor.ID, Event: event, Target: &target, Source: sourceWeb})
 }
+
+// target describes an account in the audit log.
+func target(u User) string { return fmt.Sprintf("%d %s", u.ID, u.Email) }
 
 // cleanEmail returns the form in which an email is stored and compared.
 func cleanEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }

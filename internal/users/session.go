@@ -2,10 +2,7 @@ package users
 
 import (
 	"context"
-	"errors"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"penny/internal/db/sqlc"
 )
@@ -36,14 +33,7 @@ func (s *Service) startSession(ctx context.Context, q *sqlc.Queries, u User) (st
 // UserBySession returns the user who is signed in with a session token, or
 // ErrNotFound if the session is not valid.
 func (s *Service) UserBySession(ctx context.Context, token string) (User, error) {
-	row, err := s.queries.GetSessionUser(ctx, sqlc.GetSessionUserParams{TokenHash: hashToken(token), Now: s.now()})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, ErrNotFound
-	}
-	if err != nil {
-		return User{}, err
-	}
-	return fromRow(row), nil
+	return found(s.queries.GetSessionUser(ctx, sqlc.GetSessionUserParams{TokenHash: hashToken(token), Now: s.now()}))
 }
 
 // EndSession signs out one session.

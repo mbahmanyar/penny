@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -17,7 +18,13 @@ type Config struct {
 	BaseURL     *url.URL
 	DatabaseURL string
 	ListenAddr  string
+	Proxy       Proxy
+	// AccentColor is #rrggbb, or empty for the neutral style.
+	AccentColor string
+	LogoPath    string
 }
+
+var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
 // Load reads the settings through getenv. The error lists every missing or
 // invalid setting, and never contains a secret value.
@@ -50,6 +57,15 @@ func Load(getenv func(string) string) (Config, error) {
 			problem("LISTEN_ADDR", "must be an address and port, for example :8080")
 		}
 	}
+
+	cfg.Proxy = loadProxy(getenv, problem)
+
+	if v := getenv("BRAND_ACCENT_COLOR"); v == "" || hexColor.MatchString(v) {
+		cfg.AccentColor = v
+	} else {
+		problem("BRAND_ACCENT_COLOR", "must be a colour like #0a7f5a")
+	}
+	cfg.LogoPath = getenv("BRAND_LOGO_PATH")
 
 	if len(problems) > 0 {
 		return Config{}, errors.New("invalid settings:\n  - " + strings.Join(problems, "\n  - "))

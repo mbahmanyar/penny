@@ -7,14 +7,27 @@
   <title>{{.Title}} · Penny</title>
   <link rel="icon" type="image/svg+xml" href="{{asset "icon.svg"}}">
   <link rel="stylesheet" href="{{asset "app.css"}}">
+  {{- if hasAsset "brand.css"}}
+  <link rel="stylesheet" href="{{asset "brand.css"}}">
+  {{- end}}
+  <script src="{{asset "copy.js"}}" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="bar">
     <div class="bar-in">
-      <a class="brand" href="/app">Penny</a>
+      <a class="brand" href="/app">{{with logo}}<img src="{{asset .}}" alt="Penny">{{else}}Penny{{end}}</a>
       {{- with .User}}
-      <span class="bar-end">{{.Name}}</span>
+      <nav aria-label="Main">
+        {{- if .IsAdmin}}
+        <a href="/app/users">Users</a>
+        {{- end}}
+        <a href="/app/settings">Settings</a>
+      </nav>
+      <div class="bar-end">
+        <span>{{.Name}}</span>
+        <form method="post" action="/logout"><button class="link" type="submit">Log out</button></form>
+      </div>
       {{- end}}
     </div>
   </header>

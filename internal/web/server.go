@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/config"
 	"penny/internal/users"
 )
 
@@ -20,6 +22,9 @@ type Options struct {
 	Users   *users.Service
 	Ping    func(context.Context) error
 	Log     *slog.Logger
+	Proxy   config.Proxy
+	// AccentColor and LogoPath fit Penny to a brand. Both may be empty.
+	AccentColor, LogoPath string
 }
 
 // Server answers every HTTP request.
@@ -33,13 +38,15 @@ type Server struct {
 	crossOrigin *http.CrossOriginProtection
 	assets      *assets
 	pages       map[string]*template.Template
+	proxy       config.Proxy
+	warnOnce    sync.Once
 }
 
 // New builds the server and its routes.
 func New(o Options) (*Server, error) {
 	s := &Server{
 		baseURL: o.BaseURL, https: o.BaseURL.Scheme == "https",
-		users: o.Users, ping: o.Ping, log: o.Log,
+		users: o.Users, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	if err := s.crossOrigin.AddTrustedOrigin(o.BaseURL.String()); err != nil {
@@ -47,6 +54,9 @@ func New(o Options) (*Server, error) {
 	}
 	var err error
 	if s.assets, err = loadAssets(); err != nil {
+		return nil, err
+	}
+	if err := s.loadBrand(o.AccentColor, o.LogoPath); err != nil {
 		return nil, err
 	}
 	if s.pages, err = parseTemplates(s.assets); err != nil {
@@ -70,7 +80,7 @@ func New(o Options) (*Server, error) {
 
 func (s *Server) routes() {
 	e := s.engine
-	e.Use(s.logRequests, s.secureHeaders, s.checkHost, s.checkOrigin, s.readForm, s.redirectToSetup)
+	e.Use(s.logRequests, s.secureHeaders, s.checkHost, s.warnAboutProxy, s.checkOrigin, s.readForm, s.redirectToSetup)
 	e.NoRoute(s.notFound)
 
 	e.GET(healthPath, s.health)
@@ -79,8 +89,28 @@ func (s *Server) routes() {
 	e.GET("/setup", s.setupForm)
 	e.POST("/setup", s.setup)
 
+	e.GET("/login", s.loginForm)
+	e.POST("/login", s.login)
+	e.POST("/logout", s.logout)
+	e.GET("/set-password/:token", s.setPasswordForm)
+	e.POST("/set-password/:token", s.setPassword)
+
 	app := e.Group("/app", s.requireUser)
 	app.GET("", s.home)
+	app.GET("/settings", s.settings)
+	app.POST("/settings/password", s.changePassword)
+	app.POST("/settings/logout-everywhere", s.logOutEverywhere)
+
+	app.GET("/users", s.listUsers)
+	app.POST("/users", s.addUser)
+	app.GET("/users/new", s.newUser)
+	app.GET("/users/:id/edit", s.editUserForm)
+	app.POST("/users/:id", s.editUser)
+	app.POST("/users/:id/password-link", s.newPasswordLink)
+	app.POST("/users/:id/deactivate", s.deactivateUser)
+	app.POST("/users/:id/reactivate", s.reactivateUser)
+	app.GET("/users/:id/remove", s.removeUserForm)
+	app.POST("/users/:id/remove", s.removeUser)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.engine.ServeHTTP(w, r) }

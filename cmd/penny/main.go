@@ -26,17 +26,34 @@ const (
 )
 
 func main() {
-	if len(os.Args) > 1 {
-		fmt.Fprintln(os.Stderr, "usage: penny")
-		os.Exit(2)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := serve(ctx, os.Getenv, slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
 	stop()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "penny:", err)
-		os.Exit(1)
+	os.Exit(code)
+}
+
+const usage = `usage:
+  penny                               start the server
+  penny admin reset-password <email>  print a new set-password link
+`
+
+// run starts the server or runs a command, and returns the exit code.
+func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	var err error
+	switch {
+	case len(args) == 0:
+		err = serve(ctx, getenv, slog.New(slog.NewJSONHandler(stdout, nil)))
+	case len(args) == 3 && args[0] == "admin" && args[1] == "reset-password":
+		err = resetPassword(ctx, args[2], getenv, stdout, stderr)
+	default:
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
 	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "penny:", err)
+		return 1
+	}
+	return 0
 }
 
 // serve runs the server until ctx ends.
@@ -59,7 +76,10 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 	if err != nil {
 		return err
 	}
-	handler, err := web.New(web.Options{BaseURL: cfg.BaseURL, Users: service, Ping: pool.Ping, Log: logger})
+	handler, err := web.New(web.Options{
+		BaseURL: cfg.BaseURL, Users: service, Ping: pool.Ping, Log: logger,
+		Proxy: cfg.Proxy, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
+	})
 	if err != nil {
 		return err
 	}

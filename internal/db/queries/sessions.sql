@@ -22,3 +22,9 @@ DELETE FROM sessions WHERE token_hash = @token_hash;
 
 -- name: DeleteExpiredSessions :exec
 DELETE FROM sessions WHERE expires_at <= @now;
+
+-- name: DeleteUserSessions :exec
+DELETE FROM sessions WHERE user_id = @user_id;
+
+-- name: DeleteOtherSessions :exec
+DELETE FROM sessions WHERE user_id = @user_id AND token_hash <> @keep;

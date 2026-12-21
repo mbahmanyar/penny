@@ -19,12 +19,14 @@ var contentTypes = map[string]string{
 	".css": "text/css; charset=utf-8",
 	".js":  "text/javascript; charset=utf-8",
 	".svg": "image/svg+xml",
+	".png": "image/png",
 }
 
 type asset struct {
 	content     []byte
 	contentType string
 	version     string
+	policy      string // a Content-Security-Policy of its own, if not empty
 }
 
 type assets struct{ byName map[string]asset }
@@ -40,10 +42,19 @@ func loadAssets() (*assets, error) {
 		if err != nil {
 			return nil, err
 		}
-		sum := sha256.Sum256(content)
-		a.byName[entry.Name()] = asset{content, contentTypes[path.Ext(entry.Name())], hex.EncodeToString(sum[:8])}
+		a.add(entry.Name(), content)
 	}
 	return a, nil
+}
+
+func (a *assets) add(name string, content []byte) {
+	sum := sha256.Sum256(content)
+	a.byName[name] = asset{content: content, contentType: contentTypes[path.Ext(name)], version: hex.EncodeToString(sum[:8])}
+}
+
+func (a *assets) has(name string) bool {
+	_, ok := a.byName[name]
+	return ok
 }
 
 // url returns an address that changes whenever the file does.
@@ -59,6 +70,9 @@ func (s *Server) static(c *gin.Context) {
 		c.Header("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		c.Header("Cache-Control", "no-cache")
+	}
+	if file.policy != "" {
+		c.Header("Content-Security-Policy", file.policy)
 	}
 	c.Data(http.StatusOK, file.contentType, file.content)
 }

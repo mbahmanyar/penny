@@ -1,0 +1,141 @@
+package users
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"penny/internal/db/dbtest"
+)
+
+func TestSignIn(t *testing.T) {
+	s := NewService(dbtest.Pool(t))
+	u := addUser(t, s, "a@example.com", RoleUser)
+	session, err := s.SignIn(t.Context(), "  A@Example.com ", goodPassword, here)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.UserBySession(t.Context(), session); err != nil || got.ID != u.ID {
+		t.Errorf("signed in as %+v, %v", got, err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM audit_log WHERE event = 'login' AND user_id = $1", u.ID); n != 1 {
+		t.Errorf("%d audit entries", n)
+	}
+}
+
+func TestFailedSignInsLookTheSame(t *testing.T) {
+	s := NewService(dbtest.Pool(t))
+	addUser(t, s, "a@example.com", RoleUser)
+	addUser(t, s, "gone@example.com", RoleUser)
+	addUser(t, s, "new@example.com", RoleUser)
+	if _, err := s.pool.Exec(t.Context(), `UPDATE users SET
+		deactivated_at = CASE WHEN email = 'gone@example.com' THEN now() END,
+		password_hash = CASE WHEN email <> 'new@example.com' THEN password_hash END`); err != nil {
+		t.Fatal(err)
+	}
+	var hashes atomic.Int32
+	derive := s.hasher.derive
+	s.hasher.derive = func(p, salt []byte, passes, memory uint32, threads uint8, size uint32) []byte {
+		if passes != argonPasses || memory != argonMemory {
+			t.Errorf("a cheaper hash was used: %d passes, %d KiB", passes, memory)
+		}
+		hashes.Add(1)
+		return derive(p, salt, passes, memory, threads, size)
+	}
+	for name, in := range map[string][2]string{
+		"wrong password": {"a@example.com", "wrong password"},
+		"unknown email":  {"nobody@example.com", goodPassword},
+		"deactivated":    {"gone@example.com", goodPassword},
+		"not set up":     {"new@example.com", goodPassword},
+		"not an email":   {"a\x00b", goodPassword},
+	} {
+		hashes.Store(0)
+		if _, err := s.SignIn(t.Context(), in[0], in[1], here); !errors.Is(err, ErrWrongCredentials) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if n := hashes.Load(); n != 1 {
+			t.Errorf("%s: %d hashes, want 1", name, n)
+		}
+	}
+	if n := count(t, s, "SELECT count(*) FROM sessions") + count(t, s, "SELECT count(*) FROM audit_log"); n != 0 {
+		t.Errorf("%d sessions and audit entries were written", n)
+	}
+}
+
+func TestSignInLimitAndItsAuditEntry(t *testing.T) {
+	s := NewService(dbtest.Pool(t))
+	u := addUser(t, s, "a@example.com", RoleUser)
+	for _, email := range []string{"a@example.com", "typed-secret@example.com"} {
+		for range 8 {
+			if _, err := s.SignIn(t.Context(), email, "wrong password", here); err == nil {
+				t.Fatal("signed in")
+			}
+		}
+	}
+	if _, err := s.SignIn(t.Context(), "a@example.com", goodPassword, here); !errors.As(err, &TooManyAttempts{}) {
+		t.Errorf("right password after the limit: %v", err)
+	}
+	if _, err := s.SignIn(t.Context(), "a@example.com", goodPassword, elsewhere); err != nil {
+		t.Errorf("the owner, from another address: %v", err)
+	}
+	where := "SELECT count(*) FROM audit_log WHERE event = 'login_limit_reached' AND user_id IS NULL AND target "
+	if n := count(t, s, where+"= $1", fmt.Sprintf("%d a@example.com", u.ID)); n != 1 {
+		t.Errorf("%d entries name the account, want 1", n)
+	}
+	if n := count(t, s, where+"IS NULL"); n != 1 {
+		t.Errorf("%d entries without an account, want 1", n)
+	}
+	if n := count(t, s, "SELECT count(*) FROM audit_log a WHERE a::text LIKE '%203.0.113%' OR a::text LIKE '%typed-secret%'"); n != 0 {
+		t.Error("the audit log holds an address or the typed email")
+	}
+}
+
+func TestSignInStopsWhenTheVisitorLeaves(t *testing.T) {
+	s := NewService(dbtest.Pool(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range pairLimit + 1 {
+		if _, err := s.SignIn(ctx, "a@example.com", goodPassword, here); !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v", err)
+		}
+	}
+}
+
+func TestSignInLimitEnds(t *testing.T) {
+	s := NewService(dbtest.Pool(t))
+	addUser(t, s, "a@example.com", RoleUser)
+	start := time.Now()
+	s.now = func() time.Time { return start }
+	for range pairLimit {
+		_, _ = s.SignIn(t.Context(), "a@example.com", "wrong password", here)
+	}
+	s.now = func() time.Time { return start.Add(limitWindow) }
+	if _, err := s.SignIn(t.Context(), "a@example.com", goodPassword, here); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPasswordResetDuringSignIn(t *testing.T) {
+	s := NewService(dbtest.Pool(t))
+	u := addUser(t, s, "a@example.com", RoleUser)
+	derive, reset := s.hasher.derive, false
+	s.hasher.derive = func(p, salt []byte, passes, memory uint32, threads uint8, size uint32) []byte {
+		key := derive(p, salt, passes, memory, threads, size)
+		if !reset { // the old password is right, but it is replaced before the session starts
+			reset = true
+			if _, err := s.pool.Exec(context.Background(), "UPDATE users SET password_hash = 'new' WHERE id = $1", u.ID); err != nil {
+				t.Error(err)
+			}
+		}
+		return key
+	}
+	if _, err := s.SignIn(t.Context(), u.Email, goodPassword, here); !errors.Is(err, ErrWrongCredentials) {
+		t.Errorf("got %v", err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM sessions"); n != 0 {
+		t.Error("the old password opened a session")
+	}
+}

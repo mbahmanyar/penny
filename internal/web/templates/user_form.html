@@ -1,0 +1,47 @@
+{{define "content"}}
+<div class="head">
+  <h1>{{.Title}}</h1>
+  {{- if .Data.Account.ID}}
+  {{template "status" .Data.Account}}
+  {{- end}}
+</div>
+<section class="card">
+  {{template "problems" .Data}}
+  <form class="short" method="post" action="/app/users{{with .Data.Account.ID}}/{{.}}{{end}}">
+    {{template "field" (.Data.Field "name" "Name" "text" "off" "")}}
+    {{template "field" (.Data.Field "email" "Email" "email" "off" "")}}
+    <div class="field">
+      <label for="role">Role</label>
+      {{- $role := .Data.Values.Get "role"}}
+      <select id="role" name="role" aria-describedby="role-note"{{if index .Data.Problems "role"}} aria-invalid="true"{{end}}>
+        <option value="user"{{if ne $role "admin"}} selected{{end}}>User</option>
+        <option value="admin"{{if eq $role "admin"}} selected{{end}}>Admin</option>
+      </select>
+      <p class="hint" id="role-note">Admins can manage users and see everyone's links.</p>
+    </div>
+    <div class="actions">
+      <button class="button" type="submit">{{if .Data.Account.ID}}Save changes{{else}}Add user{{end}}</button>
+      <a class="button plain" href="/app/users">Cancel</a>
+    </div>
+  </form>
+</section>
+{{- with .Data.Account}}{{if .ID}}
+<section class="card">
+  <h2>Access</h2>
+  {{- if eq .Status "deactivated"}}
+  <p>This person cannot log in. Their password works again once you reactivate the account.</p>
+  <div class="actions">
+    <form method="post" action="/app/users/{{.ID}}/reactivate"><button class="button plain" type="submit">Reactivate</button></form>
+    <a class="button danger" href="/app/users/{{.ID}}/remove">Remove</a>
+  </div>
+  {{- else}}
+  <p>A new set-password link replaces any earlier one. Deactivating logs this person out at once, and can be undone.</p>
+  <div class="actions">
+    <form method="post" action="/app/users/{{.ID}}/password-link"><button class="button plain" type="submit">New set-password link</button></form>
+    <form method="post" action="/app/users/{{.ID}}/deactivate"><button class="button danger" type="submit">Deactivate</button></form>
+    <a class="button danger" href="/app/users/{{.ID}}/remove">Remove</a>
+  </div>
+  {{- end}}
+</section>
+{{- end}}{{end}}
+{{end}}

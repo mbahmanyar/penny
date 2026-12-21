@@ -88,9 +88,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput) (string, error) {
 			return err
 		}
 		admin := fromRow(row)
-		if err := q.WriteAudit(ctx, sqlc.WriteAuditParams{
-			UserID: &admin.ID, Event: eventSetupCompleted, Target: target(admin), Source: sourceWeb,
-		}); err != nil {
+		if err := audit(ctx, q, admin, eventSetupCompleted, target(admin)); err != nil {
 			return err
 		}
 		session, err = s.startSession(ctx, q, admin)

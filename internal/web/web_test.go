@@ -87,6 +87,11 @@ func sessionCookie(t *testing.T, res *http.Response) *http.Cookie {
 
 func (s *site) do(r *http.Request) *http.Response {
 	r.RemoteAddr = visitor + ":4242"
+	return s.doFrom(r)
+}
+
+// doFrom keeps the request's own address.
+func (s *site) doFrom(r *http.Request) *http.Response {
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
 	return w.Result()

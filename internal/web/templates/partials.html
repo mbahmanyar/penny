@@ -11,3 +11,17 @@
   {{- end}}
 </div>
 {{end}}
+
+{{define "problems"}}
+{{- if .Notice}}
+<p class="notice bad" role="alert">{{.Notice}}</p>
+{{- else if .Problems}}
+<p class="notice bad" role="alert">Please correct the marked fields.</p>
+{{- end}}
+{{end}}
+
+{{define "status"}}
+{{- if eq .Status "active"}}<span class="badge good">Active</span>
+{{- else if eq .Status "deactivated"}}<span class="badge off">Deactivated</span>
+{{- else}}<span class="badge">Not set up yet</span>{{end}}
+{{- end}}

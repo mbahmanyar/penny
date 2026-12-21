@@ -28,6 +28,7 @@ type view struct {
 type form struct {
 	Values   url.Values
 	Problems users.FieldErrors
+	Notice   string // a problem with the form as a whole
 }
 
 type field struct {
@@ -44,7 +45,9 @@ func (f form) Field(name, label, kind, autocomplete, hint string) field {
 }
 
 func parseTemplates(assets *assets) (map[string]*template.Template, error) {
-	base, err := template.New("layout.html").Funcs(template.FuncMap{"asset": assets.url}).
+	base, err := template.New("layout.html").Funcs(template.FuncMap{
+		"asset": assets.url, "hasAsset": assets.has, "logo": assets.logo,
+	}).
 		ParseFS(templateFiles, "templates/layout.html", "templates/partials.html")
 	if err != nil {
 		return nil, err

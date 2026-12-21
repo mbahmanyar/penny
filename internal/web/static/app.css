@@ -86,7 +86,17 @@ code { font-family: var(--mono); font-size: 0.9em; }
   padding: var(--s3) var(--s4);
 }
 .brand { font-weight: 700; text-decoration: none; }
-.bar-end { margin-left: auto; color: var(--muted); font-size: var(--small); }
+.brand img { display: block; height: 2rem; max-width: 12rem; }
+.bar nav { display: flex; gap: var(--s4); }
+.bar-end { display: flex; align-items: center; gap: var(--s4); margin-left: auto; font-size: var(--small); }
+.bar-end span { color: var(--muted); overflow-wrap: anywhere; }
+
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s4); }
+.head h1 { margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.card + .card { margin-top: var(--s4); }
+.card > h2:first-child { margin-top: 0; }
+.card > :last-child { margin-bottom: 0; }
 
 main { max-width: 64rem; margin: 0 auto; padding: var(--s5) var(--s4) var(--s6); }
 main.narrow { max-width: 27rem; }
@@ -105,7 +115,7 @@ main.narrow { max-width: 27rem; }
   display: inline-block;
   min-height: 2.75rem;
   padding: var(--s2) var(--s4);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
@@ -119,6 +129,16 @@ main.narrow { max-width: 27rem; }
 .button.plain { background: transparent; border-color: var(--control-line); color: var(--text); }
 .button.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
 .button.wide { width: 100%; }
+button.link {
+  padding: var(--s1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
 
 /* Forms */
 
@@ -168,9 +188,16 @@ main.narrow { max-width: 27rem; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: var(--s3); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { color: var(--muted); font-size: var(--small); font-weight: 600; }
+td.long { overflow-wrap: anywhere; }
+time { white-space: nowrap; }
 
 @media (max-width: 40rem) {
   thead { position: absolute; left: -999rem; }
+  table, tbody { display: block; }
   tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
   td { display: block; padding: var(--s1) 0; border: 0; }
 }
+
+.short { max-width: 27rem; }
+.below { margin: var(--s4) 0 0; }
+[hidden] { display: none !important; }
