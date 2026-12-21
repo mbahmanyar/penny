@@ -227,7 +227,7 @@ Penny is a monolith: one Go binary serves the dashboard, redirects and API, with
 
 ### Stack
 
-- Current stable Go, standard `net/http` router, `pgx` with `sqlc`, `golang-migrate`, `log/slog` JSON logs.
+- Current stable Go, Gin for routing and middleware, `pgx` with `sqlc`, `golang-migrate`, `log/slog` JSON logs.
 - Frontend: Go `html/template`, htmx, hand-written CSS and uPlot, embedded in the binary. No Node build step. See Frontend below.
 - `golang.org/x/oauth2` and `go-oidc` for Google; the official Go SDK for MCP; a QR library that supports both PNG and SVG.
 - GitHub Actions for CI; Linux amd64 and arm64 images.
