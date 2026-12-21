@@ -223,14 +223,41 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 
 ## Technical design
 
-One Go binary serves the dashboard, redirects and API. All of them call the same service layer, which holds validation and permissions.
+Penny is a monolith: one Go binary serves the dashboard, redirects and API, with one Postgres database. All of them call the same service layer, which holds validation and permissions. Inside the binary, code is split into packages by area (users, links, analytics and so on).
 
 ### Stack
 
 - Current stable Go, standard `net/http` router, `pgx` with `sqlc`, `golang-migrate`, `log/slog` JSON logs.
-- Server-rendered templates with htmx, embedded in the binary. No Node build step.
+- Frontend: Go `html/template`, htmx, hand-written CSS and uPlot, embedded in the binary. No Node build step. See Frontend below.
 - `golang.org/x/oauth2` and `go-oidc` for Google; the official Go SDK for MCP; a QR library that supports both PNG and SVG.
 - GitHub Actions for CI; Linux amd64 and arm64 images.
+
+### Frontend
+
+Pages are rendered on the server. There is no separate frontend app and no JavaScript framework.
+
+| Part | Choice |
+| --- | --- |
+| Pages | Go `html/template` with shared layouts and partials |
+| Interactivity | htmx for search, filters, enable/disable and inline form errors |
+| Small extras | Plain JavaScript for the copy button and UTM preview |
+| Styling | One hand-written CSS file with variables for colour, type and spacing; light and dark follow the system setting |
+| Clicks over time | uPlot |
+| Other breakdowns | HTML and CSS bars |
+
+All scripts, styles and fonts are served by Penny itself. Nothing loads from a third party, so visitors are not exposed to one and the CSP stays strict.
+
+**Pages**
+
+- Public: setup, login, set password, link password, 404 and 410.
+- App: links list, create and edit link, link details (stats and QR code), analytics overview, settings (password, API keys).
+- Admin: users, plus the “All links” switch on the links list and overview.
+
+**Look**
+
+- Penny has its own neutral style. `BRAND_ACCENT_COLOR` (a hex colour) and `BRAND_LOGO_PATH` (a mounted PNG or SVG) adapt it to a brand without putting that brand in the repository. Both are optional.
+- The app picks light or dark text on the accent colour for readable contrast, and refuses to start if the colour is not valid.
+- Colours, type and the main components (buttons, forms, tables, badges, notices) are settled in 001 and reused by later features.
 
 ### Data model
 
@@ -268,7 +295,7 @@ One Go binary serves the dashboard, redirects and API. All of them call the same
 
 Each milestone is one Spec Kit feature, deployable on its own.
 
-1. **001 Foundation**: project skeleton, config, migrations, Docker Compose, CI, CDN and proxy settings, first-run admin, users, sign-in (A).
+1. **001 Foundation**: project skeleton, config, migrations, Docker Compose, CI, CDN and proxy settings, base styles and components, first-run admin, users, sign-in (A).
 2. **002 Links**: create, tags, UTM, redirects, dashboard, admin view (B, C). Usable from here.
 3. **003 QR, expiry and password** (D, E).
 4. **004 Analytics**: click pipeline, GeoLite2, charts, CSV (F). Until then, clicks are not recorded.
