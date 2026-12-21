@@ -1,6 +1,7 @@
 package links
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"unicode"
@@ -27,6 +28,23 @@ type Input struct {
 	// none. Fallback is where visitors go once the link has expired.
 	Expires  string
 	Fallback string
+	// Password is a new link password, used exactly as typed. Empty keeps the
+	// current one. RemovePassword removes it, when editing.
+	Password       string
+	RemovePassword bool
+}
+
+// hashPassword returns the hash of a new password, or nil if none was typed.
+// It runs before any transaction, since hashing takes a while.
+func (s *Service) hashPassword(ctx context.Context, in Input) (*string, error) {
+	if in.Password == "" {
+		return nil, nil
+	}
+	hash, err := s.hasher.Hash(ctx, in.Password)
+	if err != nil {
+		return nil, err
+	}
+	return &hash, nil
 }
 
 const pastExpiry = "Choose a time in the future."
@@ -69,6 +87,15 @@ func (s *Service) clean(in Input) (Link, users.FieldErrors) {
 			problems["fallback_url"] = text
 		}
 	}
+	switch {
+	case in.Password != "" && in.RemovePassword:
+		problems["password"] = "Either enter a new password or remove the current one, not both."
+	case in.Password != "":
+		if text := passwordProblem(in.Password); text != "" {
+			problems["password"] = text
+		}
+	}
+	link.HasPassword = in.Password != ""
 	return link, problems
 }
 

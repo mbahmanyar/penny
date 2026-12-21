@@ -107,6 +107,7 @@ func (s *Server) routes() {
 		e.Handle(method, slugPath, s.followLink)
 		e.Handle(method, "/", s.bareDomain)
 	}
+	e.POST(slugPath, s.unlockLink)
 	e.GET("/setup", s.setupForm)
 	e.POST("/setup", s.setup)
 

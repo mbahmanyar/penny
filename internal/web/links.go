@@ -117,6 +117,24 @@ type linkFormData struct {
 	Tags    []string // suggestions
 	Preview preview
 	Done    string
+	// PasswordTyped says that a password was typed in a form that came back
+	// with problems. It is never sent back, so it must be entered again.
+	PasswordTyped bool
+}
+
+// PasswordField is the link password input. It is a text field, so that the
+// owner sees what they will pass on, and it is never filled in.
+func (d linkFormData) PasswordField() field {
+	hint := "Visitors must enter it before they arrive. Leave it empty for no password."
+	switch {
+	case d.PasswordTyped:
+		hint = "Enter the new password again."
+	case d.Link.HasPassword:
+		hint = "A password is set. It is never shown. Leave this empty to keep it."
+	}
+	out := d.Optional("password", "Password (optional)", hint)
+	out.Value = ""
+	return out
 }
 
 // fallbackAlone explains a fallback address that is saved without an expiry.
@@ -141,6 +159,7 @@ func linkInput(values url.Values) links.Input {
 			Term: values.Get("utm_term"), Content: values.Get("utm_content"),
 		},
 		Expires: values.Get("expires_at"), Fallback: values.Get("fallback_url"),
+		Password: values.Get("password"), RemovePassword: values.Get("remove_password") == "1",
 	}
 }
 
@@ -150,6 +169,7 @@ func (s *Server) renderLinkForm(c *gin.Context, status int, link links.Link, f f
 	data := linkFormData{
 		form: f, Link: link, Own: link.ID == 0 || link.OwnerID == actor.ID,
 		Preview: s.preview(f.Values), Done: linkDone[c.Query("done")],
+		PasswordTyped: f.Values.Get("password") != "",
 	}
 	filter := links.Filter{}
 	if !data.Own { // suggest the owner's tags, not the admin's

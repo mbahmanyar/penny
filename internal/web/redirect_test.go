@@ -85,7 +85,7 @@ func TestShortLinks(t *testing.T) {
 	if gone, unknown := body(t, s.visit("GET", "links.example.com", "/deleted")), body(t, s.visit("GET", "links.example.com", "/unknown")); gone != unknown {
 		t.Error("a deleted link can be told apart from an unknown one")
 	}
-	wantStatus(t, "POST", s.post("/active", url.Values{}), 404)
+	wantRedirect(t, "POST without a password", s.post("/active", url.Values{}), target+"?utm_source=x")
 
 	logs := s.logs.String()
 	for _, private := range []string{"/active", "private-page", "Private title", "fbclid", visitor} {

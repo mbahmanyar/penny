@@ -33,12 +33,21 @@ func (s *Service) Edit(ctx context.Context, actor users.User, id int64, in Input
 		}
 		return problems
 	}
+	hash, err := s.hashPassword(ctx, in)
+	if err != nil {
+		return err
+	}
 	return s.change(ctx, actor, id, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
 		if s.pastExpiry(in.Expires, link.ExpiresAt, row.ExpiresAt) {
 			return "", users.FieldErrors{"expires_at": pastExpiry}
 		}
 		if strings.TrimSpace(in.Expires) == ExpiryText(row.ExpiresAt, s.zone) {
 			link.ExpiresAt = row.ExpiresAt
+		}
+		if hash != nil || in.RemovePassword {
+			if err := q.SetLinkPassword(ctx, sqlc.SetLinkPasswordParams{ID: id, PasswordHash: hash}); err != nil {
+				return "", err
+			}
 		}
 		return eventEdited, q.UpdateLink(ctx, sqlc.UpdateLinkParams{
 			ID: id, Destination: link.Destination, Title: link.Title, Tags: link.Tags, Utm: link.UTM,

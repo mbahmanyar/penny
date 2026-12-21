@@ -19,6 +19,10 @@ const (
 	requestIDKey = "request_id"
 
 	contentPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	// unlockPolicy is for the password page alone. Chrome applies form-action
+	// to the redirect that follows the form too, and the destination may be
+	// anywhere. Naming it here would reveal it.
+	unlockPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self' http: https:; frame-ancestors 'none'"
 )
 
 // route is the pattern that matched, never the path itself: a path can hold a

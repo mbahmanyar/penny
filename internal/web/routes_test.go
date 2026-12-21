@@ -31,8 +31,11 @@ func TestOnlyPublicRoutesAnswerOnOtherHosts(t *testing.T) {
 	fill := strings.NewReplacer(":slug", "sale", "*file", "app.css", ":id", "1", ":token", "x")
 	for _, r := range s.engine.Routes() {
 		want, ok := public[r.Path]
-		if !ok {
+		switch {
+		case !ok:
 			want = 404
+		case r.Path == slugPath && r.Method == http.MethodPost: // a password form, answered with "see other"
+			want = http.StatusSeeOther
 		}
 		for _, host := range []string{"old.example.com", "links.example.com:8080", "203.0.113.5"} {
 			req := s.postRequest(fill.Replace(r.Path), nil)

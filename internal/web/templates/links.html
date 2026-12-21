@@ -87,6 +87,7 @@
           {{- range .Tags}}<a class="badge off" href="{{$d.TagURL .}}">{{.}}</a> {{end -}}
         </td>
         <td>{{template "link-status" (status .)}}
+          {{- if .HasPassword}} <span class="badge off">Password</span>{{end}}
           {{- with .ExpiresAt}}<br><span class="muted small">Until {{when .}}</span>{{end}}</td>
         <td><time datetime="{{isoDay .CreatedAt}}">{{day .CreatedAt}}</time></td>
         <td>

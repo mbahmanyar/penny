@@ -28,6 +28,10 @@
     <dt>Tags</dt>
     <dd>{{range $l.Tags}}<a class="badge off" href="/app?tag={{.}}">{{.}}</a> {{end}}</dd>
     {{- end}}
+    {{- if $l.HasPassword}}
+    <dt>Password</dt>
+    <dd>Set. Visitors must enter it, once a day per browser.</dd>
+    {{- end}}
     {{- if $l.ExpiresAt}}
     <dt>{{if eq (status $l) "expired"}}Expired{{else}}Expires{{end}}</dt>
     <dd>{{when $l.ExpiresAt}} ({{zone}})</dd>
