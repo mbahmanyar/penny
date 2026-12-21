@@ -98,7 +98,6 @@ Caddyfile
 .gitattributes           # LF line endings on every system
 .golangci.yml
 sqlc.yaml
-.github/workflows/ci.yml
 docs/deployment.md       # proxies and CDN settings
 README.md                # short first-run instructions
 LICENSE
@@ -126,7 +125,7 @@ Loading the user on each request is what makes deactivation and role changes app
 
 Each step ends with passing tests.
 
-1. **Skeleton**: module, settings, database start-up and migrations, health check, Docker Compose, CI.
+1. **Skeleton**: module, settings, database start-up and migrations, health check, Docker Compose.
 2. **Base look**: layouts, CSS variables, shared components, brand settings, error pages.
 3. **Accounts core**: password rules and hashing, sessions, set-password links, audit entries.
 4. **Setup and sign-in** (stories 1 and 2), including limits and the visitor address (story 7).
@@ -136,8 +135,7 @@ Each step ends with passing tests.
 
 ## Risks
 
-- **CI has not run yet.** The workflow is new in this feature, so its first run on GitHub may need fixes. Push the feature branch
-  early to find out.
+- **Nothing runs the checks automatically.** They are commands in `README.md`, so a merge can go wrong if someone forgets them.
 - **ArvanCloud's header is unconfirmed.** Penny refuses that preset without `CLIENT_IP_HEADER` (FR-038).
 - **Wrong proxy settings weaken the sign-in limits.** If Penny cannot see real addresses, all visitors share one limit. Penny
   warns in the log, and `docs/deployment.md` shows how to check.

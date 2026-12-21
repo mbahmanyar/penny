@@ -67,6 +67,29 @@ After changing a file in `internal/db/queries` or `internal/db/migrations`, gene
 docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 generate
 ```
 
+### Before merging
+
+Nothing runs these checks for you. With the test database from above running, all of them must pass:
+
+```sh
+# Lint
+docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0 golangci-lint run
+
+# Tests, with the race detector
+docker run --rm --network penny-test_default -v "$PWD:/src" -w /src \
+  -e TEST_DATABASE_URL='postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable' golang:1.27 go test -race ./...
+
+# The generated database code is up to date
+docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
+
+# No secrets in the files or the history
+docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+
+# The image builds for both processor types
+docker build --platform linux/amd64 .
+docker build --platform linux/arm64 .
+```
+
 ## Licence
 
 [MIT](LICENSE)

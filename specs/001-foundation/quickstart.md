@@ -57,4 +57,4 @@ setup token in the log.
 ## Finished when
 
 - Everything above passes from a fresh clone.
-- CI passes on GitHub.
+- The checks under "Before merging" in the README pass.

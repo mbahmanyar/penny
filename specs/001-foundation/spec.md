@@ -354,8 +354,8 @@ management on a phone-sized screen and with only a keyboard.
 
 **Quality and publishing**
 
-- **FR-046**: Every push MUST be checked automatically by lint, tests, a secret scan and an image build for both
-  common server processor types (amd64 and arm64).
+- **FR-046**: The README MUST give the commands for lint, tests, a secret scan and an image build for both common server
+  processor types (amd64 and arm64). All of them MUST pass before a merge.
 - **FR-047**: The repository MUST contain an MIT licence and short instructions for a first run, and MUST NOT contain
   real domains, server addresses, credentials or personal data.
 - **FR-048**: Automated tests MUST cover setup, sign-in, sign-in limits, sessions, permissions, the last-admin rule and

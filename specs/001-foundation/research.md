@@ -131,10 +131,10 @@ Versions were checked on 2026-12-21.
 - **Rationale**: a skipped database test looks the same as a passing one.
 - **Alternatives considered**: testcontainers, a large dependency for one container.
 
-## CI and image
+## Checks and image
 
-- **Decision**: GitHub Actions runs golangci-lint, `go test -race`, `sqlc diff`, gitleaks over the full history, and an image
-  build for amd64 and arm64. The image is Alpine with a non-root user.
+- **Decision**: golangci-lint, `go test -race`, `sqlc diff`, gitleaks over the full history, and an image build for amd64 and
+  arm64 are run by hand in containers, with the commands in `README.md`. The maintainer chose not to use a CI service. The image is Alpine with a non-root user.
 - **Rationale**: Go cross-compiles, so arm64 needs no emulation. Alpine includes `wget` for the container health check, so
   Penny needs no extra command for it.
 - **Alternatives considered**: a distroless image, which would need a health check command inside Penny.

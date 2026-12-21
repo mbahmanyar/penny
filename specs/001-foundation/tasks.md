@@ -68,7 +68,7 @@
 
 ### Continuous checks
 
-- [X] T029 Create `.github/workflows/ci.yml`, run on every push: golangci-lint, `go test -race ./...` with a Postgres service, `sqlc diff`, gitleaks 8.30 over the full history, and an image build for amd64 and arm64 (FR-046)
+- [X] T029 Create `.github/workflows/ci.yml`, run on every push: golangci-lint, `go test -race ./...` with a Postgres service, `sqlc diff`, gitleaks 8.30 over the full history, and an image build for amd64 and arm64 (FR-046). Removed by T076
 
 **Checkpoint**: Penny starts, migrates, answers `/healthz` and shows a styled 404. All tests pass.
 
@@ -227,10 +227,10 @@
 
 ## Phase 11: Final checks
 
-- [X] T073 Run lint, all tests with the race detector, `sqlc diff`, gitleaks and both image builds in containers, using the same versions as `.github/workflows/ci.yml`
+- [X] T073 Run lint, all tests with the race detector, `sqlc diff`, gitleaks and both image builds in containers, with the commands in `README.md`
 - [X] T074 Follow every step of `specs/001-foundation/quickstart.md` from a fresh clone, including the search for leaks in the logs and a database dump (SC-001 to SC-008)
 - [X] T075 Compare the result with FR-001 to FR-050 in `specs/001-foundation/spec.md` and fix any gap
-- [ ] T076 Confirm that `.github/workflows/ci.yml` passes on GitHub. The feature is not finished, and is not merged, before this passes (SC-010)
+- [X] T076 Remove the CI workflow, as the maintainer decided. Put its checks in `README.md` and run them from there (FR-046, SC-010)
 
 ---
 
@@ -278,4 +278,4 @@ Then:     T042 -> T043 -> T044
 5. **Finish**: US8 and the final checks.
 
 Commit after each phase, or sooner at a natural point, through the `git-flow` subagent on `feature/001-foundation`. Merge only when
-T076 passes.
+the checks in T076 pass.
