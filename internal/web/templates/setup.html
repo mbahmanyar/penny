@@ -1,0 +1,16 @@
+{{define "content"}}
+<div class="card">
+  <h1>Set up Penny</h1>
+  <p class="muted">Create the first admin account. You can add other people afterwards.</p>
+  {{- if .Data.Problems}}
+  <p class="notice bad" role="alert">Please correct the marked fields.</p>
+  {{- end}}
+  <form method="post" action="/setup">
+    {{template "field" (.Data.Field "token" "Setup token" "text" "off" "Penny printed it in the server log when it started.")}}
+    {{template "field" (.Data.Field "name" "Your name" "text" "name" "")}}
+    {{template "field" (.Data.Field "email" "Email" "email" "username" "")}}
+    {{template "field" (.Data.Field "password" "Password" "password" "new-password" "At least 10 characters.")}}
+    <button class="button wide" type="submit">Create admin account</button>
+  </form>
+</div>
+{{end}}

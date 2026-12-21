@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{.Title}} · Penny</title>
+  <link rel="icon" type="image/svg+xml" href="{{asset "icon.svg"}}">
+  <link rel="stylesheet" href="{{asset "app.css"}}">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <div class="bar-in">
+      <a class="brand" href="/app">Penny</a>
+      {{- with .User}}
+      <span class="bar-end">{{.Name}}</span>
+      {{- end}}
+    </div>
+  </header>
+  <main id="main"{{if .Narrow}} class="narrow"{{end}}>
+    {{- template "content" .}}
+  </main>
+</body>
+</html>

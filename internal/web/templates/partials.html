@@ -1,0 +1,13 @@
+{{define "field"}}
+<div class="field">
+  <label for="{{.Name}}">{{.Label}}</label>
+  <input id="{{.Name}}" name="{{.Name}}" type="{{.Type}}" value="{{.Value}}" autocomplete="{{.Autocomplete}}" required
+    {{- if .Problem}} aria-invalid="true" autofocus{{end}}
+    {{- if or .Problem .Hint}} aria-describedby="{{.Name}}-note"{{end}}>
+  {{- if .Problem}}
+  <p class="problem" id="{{.Name}}-note">{{.Problem}}</p>
+  {{- else if .Hint}}
+  <p class="hint" id="{{.Name}}-note">{{.Hint}}</p>
+  {{- end}}
+</div>
+{{end}}
