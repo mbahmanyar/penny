@@ -1,0 +1,13 @@
+# Used only with COMPOSE_PROFILES=caddy.
+{
+	admin off
+	# Access logs are off by default. Error logs would hold visitor addresses.
+	log default {
+		exclude http.log.error
+	}
+}
+
+# Caddy gets and renews the certificate for this address by itself.
+{$BASE_URL} {
+	reverse_proxy app:8080
+}

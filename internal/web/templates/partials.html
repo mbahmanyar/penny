@@ -1,0 +1,27 @@
+{{define "field"}}
+<div class="field">
+  <label for="{{.Name}}">{{.Label}}</label>
+  <input id="{{.Name}}" name="{{.Name}}" type="{{.Type}}" value="{{.Value}}" autocomplete="{{.Autocomplete}}" required
+    {{- if .Problem}} aria-invalid="true" autofocus{{end}}
+    {{- if or .Problem .Hint}} aria-describedby="{{.Name}}-note"{{end}}>
+  {{- if .Problem}}
+  <p class="problem" id="{{.Name}}-note">{{.Problem}}</p>
+  {{- else if .Hint}}
+  <p class="hint" id="{{.Name}}-note">{{.Hint}}</p>
+  {{- end}}
+</div>
+{{end}}
+
+{{define "problems"}}
+{{- if .Notice}}
+<p class="notice bad" role="alert">{{.Notice}}</p>
+{{- else if .Problems}}
+<p class="notice bad" role="alert">Please correct the marked fields.</p>
+{{- end}}
+{{end}}
+
+{{define "status"}}
+{{- if eq .Status "active"}}<span class="badge good">Active</span>
+{{- else if eq .Status "deactivated"}}<span class="badge off">Deactivated</span>
+{{- else}}<span class="badge">Not set up yet</span>{{end}}
+{{- end}}
