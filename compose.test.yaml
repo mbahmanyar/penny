@@ -1,0 +1,19 @@
+# Postgres for the automated tests. Nothing here is used by a real installation.
+#
+#   docker compose -f compose.test.yaml up -d --wait
+#   TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable
+name: penny-test
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

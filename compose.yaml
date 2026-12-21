@@ -1,0 +1,53 @@
+name: penny
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      BASE_URL: ${BASE_URL:?set BASE_URL in .env}
+      DATABASE_URL: postgres://penny:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@penny-postgres:5432/penny?sslmode=disable
+    ports:
+      - "${PUBLISH_ADDR:-127.0.0.1:8080}:8080"
+    networks: [penny]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      start_interval: 1s
+    stop_grace_period: 20s
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: penny
+      POSTGRES_DB: penny
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql
+    networks:
+      penny:
+        # A name of its own, because a shared network may already have a "postgres".
+        aliases: [penny-postgres]
+    healthcheck:
+      # Over TCP, so that it is not ready during first-time preparation.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U penny -d penny"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    stop_grace_period: 20s
+
+networks:
+  penny:
+    ipam:
+      config:
+        - subnet: ${NETWORK_RANGE:-172.30.250.0/24}
+
+volumes:
+  postgres:
