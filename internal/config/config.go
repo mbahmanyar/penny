@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"penny/internal/destination"
 )
 
 // Config holds every setting, already checked.
@@ -22,6 +24,8 @@ type Config struct {
 	// AccentColor is #rrggbb, or empty for the neutral style.
 	AccentColor string
 	LogoPath    string
+	// RootRedirect is where the bare domain leads, or empty for the dashboard.
+	RootRedirect string
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
@@ -66,6 +70,18 @@ func Load(getenv func(string) string) (Config, error) {
 		problem("BRAND_ACCENT_COLOR", "must be a colour like #0a7f5a")
 	}
 	cfg.LogoPath = getenv("BRAND_LOGO_PATH")
+
+	if v := strings.TrimSpace(getenv("ROOT_REDIRECT_URL")); v != "" {
+		var ownHost string
+		if cfg.BaseURL != nil {
+			ownHost = cfg.BaseURL.Hostname()
+		}
+		if destination.Check(v, ownHost) == "" {
+			cfg.RootRedirect = destination.Final(v, destination.UTM{})
+		} else {
+			problem("ROOT_REDIRECT_URL", "must be a complete http or https address that is not on the host in BASE_URL")
+		}
+	}
 
 	if len(problems) > 0 {
 		return Config{}, errors.New("invalid settings:\n  - " + strings.Join(problems, "\n  - "))

@@ -1,0 +1,120 @@
+{{define "content"}}
+{{- $d := .Data}}
+<div class="head">
+  <h1>Links</h1>
+  <a class="button" href="/app/links/new">Create link</a>
+</div>
+<form class="filters" method="get" action="/app" role="search" hx-get="/app" hx-trigger="input delay:300ms, submit" hx-sync="this:replace"
+  hx-target="#links" hx-select="#links" hx-select-oob="#result:innerHTML" hx-swap="outerHTML" hx-push-url="true">
+  <div class="field grow">
+    <label for="q">Search</label>
+    <input id="q" name="q" type="search" value="{{$d.Filter.Search}}" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="tag">Tag</label>
+    <select id="tag" name="tag">
+      <option value="">Any</option>
+      {{- $found := false}}
+      {{- range $d.Tags}}
+      <option value="{{.}}"{{if eq . $d.Filter.Tag}}{{$found = true}} selected{{end}}>{{.}}</option>
+      {{- end}}
+      {{- if and $d.Filter.Tag (not $found)}}
+      <option value="{{$d.Filter.Tag}}" selected>{{$d.Filter.Tag}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="field">
+    <label for="status">Status</label>
+    <select id="status" name="status">
+      <option value="">Any</option>
+      <option value="active"{{if eq $d.Filter.Status "active"}} selected{{end}}>Active</option>
+      <option value="disabled"{{if eq $d.Filter.Status "disabled"}} selected{{end}}>Disabled</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="sort">Sort by</label>
+    <select id="sort" name="sort">
+      <option value="">Newest</option>
+      <option value="oldest"{{if eq $d.Filter.Sort "oldest"}} selected{{end}}>Oldest</option>
+      <option value="title"{{if eq $d.Filter.Sort "title"}} selected{{end}}>Title, A to Z</option>
+      <option value="title-desc"{{if eq $d.Filter.Sort "title-desc"}} selected{{end}}>Title, Z to A</option>
+    </select>
+  </div>
+  {{- if .User.IsAdmin}}
+  <div class="field">
+    <label for="owner">Show</label>
+    <select id="owner" name="owner">
+      <option value="">My links</option>
+      <option value="all"{{if eq $d.Owner "all"}} selected{{end}}>All links</option>
+      {{- $me := .User.ID}}
+      {{- range $d.Owners}}{{if ne .ID $me}}
+      <option value="{{.ID}}"{{if eq .ID $d.Filter.OwnerID}} selected{{end}}>{{.Name}}</option>
+      {{- end}}{{end}}
+    </select>
+  </div>
+  {{- end}}
+  <button class="button plain without-js" type="submit">Apply</button>
+</form>
+<div id="result" role="status">
+  {{- if $d.Done}}
+  <p class="notice good">{{$d.Done}}</p>
+  {{- end}}
+  <p class="muted">{{$d.Total}} {{if eq $d.Total 1}}link{{else}}links{{end}}</p>
+</div>
+<div id="links" class="card">
+  {{- if not $d.Links}}
+  {{- if $d.Filtered}}
+  <p>No links match. <a href="{{$d.TagURL ""}}">Clear the search and filters</a></p>
+  {{- else}}
+  <p>There are no links here yet. <a href="/app/links/new">Create a link</a></p>
+  {{- end}}
+  {{- else}}
+  <table>
+    <thead>
+      <tr><th scope="col">Link</th><th scope="col">Destination</th><th scope="col">Tags</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Actions</th></tr>
+    </thead>
+    <tbody>
+      {{- range $d.Links}}
+      <tr>
+        <td class="long">
+          {{- if .Title}}<strong>{{.Title}}</strong><br>{{end}}
+          <a href="{{short .Slug}}" target="_blank" rel="noopener">{{short .Slug}}</a>
+          {{- if $d.Owner}}<br><span class="muted">{{.OwnerName}}</span>{{end}}
+        </td>
+        <td class="long"><span class="clip" title="{{.Destination}}">{{.Destination}}</span></td>
+        <td>
+          {{- range .Tags}}<a class="badge off" href="{{$d.TagURL .}}">{{.}}</a> {{end -}}
+        </td>
+        <td>{{template "link-status" .}}</td>
+        <td><time datetime="{{.CreatedAt.UTC.Format "2006-01-02"}}">{{.CreatedAt.UTC.Format "2 Jan 2006"}}</time></td>
+        <td>
+          <div class="row-actions">
+            <button class="link needs-js" type="button" data-copy="{{short .Slug}}" aria-label="Copy {{.Slug}}">Copy</button>
+            <a href="/app/links/{{.ID}}/edit" aria-label="Edit {{.Slug}}">Edit</a>
+            <form method="post" action="/app/links/{{.ID}}/{{if .Disabled}}enable{{else}}disable{{end}}"
+              hx-post="/app/links/{{.ID}}/{{if .Disabled}}enable{{else}}disable{{end}}"
+              hx-target="#links" hx-select="#links" hx-select-oob="#result:innerHTML" hx-swap="outerHTML">
+              <input type="hidden" name="back" value="{{$d.Back}}">
+              <button id="toggle-{{.ID}}" class="link" type="submit" aria-label="{{if .Disabled}}Enable{{else}}Disable{{end}} {{.Slug}}">{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {{- end}}
+    </tbody>
+  </table>
+  {{- if gt $d.Pages 1}}
+  <nav class="pages" aria-label="Pages">
+    {{- if gt $d.Filter.Page 1}}
+    <a class="button plain" href="{{$d.PageURL -1}}" rel="prev">Previous</a>
+    {{- end}}
+    <span>Page {{$d.Filter.Page}} of {{$d.Pages}}</span>
+    {{- if lt $d.Filter.Page $d.Pages}}
+    <a class="button plain" href="{{$d.PageURL 1}}" rel="next">Next</a>
+    {{- end}}
+  </nav>
+  {{- end}}
+  {{- end}}
+</div>
+<p id="copy-status" class="below" role="status"></p>
+{{end}}

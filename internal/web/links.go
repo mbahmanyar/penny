@@ -1,0 +1,286 @@
+package web
+
+import (
+	"bytes"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"penny/internal/destination"
+	"penny/internal/links"
+	"penny/internal/users"
+)
+
+// linkDone are the messages that can follow a change.
+var linkDone = map[string]string{
+	"created":  "The link is ready to share.",
+	"saved":    "The changes are saved.",
+	"disabled": "The link is disabled. Visitors see that it is no longer available.",
+	"enabled":  "The link works again.",
+	"deleted":  "The link is deleted.",
+}
+
+type linkListData struct {
+	links.Page
+	Owner  string // the value of the owner parameter
+	Owners []users.User
+	Tags   []string
+	Done   string
+	Back   string // this view, to return to after a change
+}
+
+// Filtered reports whether something narrows the list down.
+func (d linkListData) Filtered() bool {
+	return d.Filter.Search != "" || d.Filter.Tag != "" || d.Filter.Status != ""
+}
+
+// PageURL is this view on another page.
+func (d linkListData) PageURL(offset int) string { return listURL(d.Filter, d.Filter.Page+offset) }
+
+// TagURL is everything with a tag, for the same owner. An empty tag means all.
+func (d linkListData) TagURL(tag string) string {
+	return listURL(links.Filter{Tag: tag, Everyone: d.Filter.Everyone, OwnerID: d.Filter.OwnerID}, 1)
+}
+
+func listURL(f links.Filter, page int) string {
+	values := url.Values{}
+	set := func(name, value string) {
+		if value != "" {
+			values.Set(name, value)
+		}
+	}
+	set("q", f.Search)
+	set("tag", f.Tag)
+	set("status", f.Status)
+	set("sort", f.Sort)
+	set("owner", ownerParam(f))
+	if page > 1 {
+		set("page", strconv.Itoa(page))
+	}
+	if len(values) == 0 {
+		return "/app"
+	}
+	return "/app?" + values.Encode()
+}
+
+func ownerParam(f links.Filter) string {
+	switch {
+	case f.Everyone:
+		return "all"
+	case f.OwnerID != 0:
+		return strconv.FormatInt(f.OwnerID, 10)
+	}
+	return ""
+}
+
+func (s *Server) listLinks(c *gin.Context) {
+	actor, _ := currentUser(c)
+	f := links.Filter{Search: c.Query("q"), Tag: c.Query("tag"), Status: c.Query("status"), Sort: c.Query("sort")}
+	f.Page, _ = strconv.Atoi(c.Query("page"))
+	if owner := c.Query("owner"); owner == "all" {
+		f.Everyone = true
+	} else {
+		f.OwnerID, _ = strconv.ParseInt(owner, 10, 64)
+	}
+
+	page, err := s.links.List(c.Request.Context(), actor, f)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	data := linkListData{
+		Page: page, Owner: ownerParam(page.Filter), Done: linkDone[c.Query("done")],
+		Back: listURL(page.Filter, page.Filter.Page),
+	}
+	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, page.Filter); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if actor.IsAdmin() {
+		if data.Owners, err = s.users.ListUsers(c.Request.Context(), actor); err != nil {
+			s.fail(c, err)
+			return
+		}
+	}
+	s.render(c, http.StatusOK, "links.html", view{Title: "Links", Data: data})
+}
+
+type linkFormData struct {
+	form
+	Link    links.Link // zero when creating
+	Own     bool
+	Tags    []string // suggestions
+	Preview preview
+	Done    string
+}
+
+// preview is where visitors would be sent, or a hint.
+type preview struct{ Address, Hint string }
+
+func linkInput(values url.Values) links.Input {
+	return links.Input{
+		Destination: values.Get("destination"), Slug: values.Get("slug"), Title: values.Get("title"), Tags: values.Get("tags"),
+		UTM: destination.UTM{
+			Source: values.Get("utm_source"), Medium: values.Get("utm_medium"), Campaign: values.Get("utm_campaign"),
+			Term: values.Get("utm_term"), Content: values.Get("utm_content"),
+		},
+	}
+}
+
+// renderLinkForm shows the form for a new link, or for an existing one.
+func (s *Server) renderLinkForm(c *gin.Context, status int, link links.Link, f form) {
+	actor, _ := currentUser(c)
+	data := linkFormData{
+		form: f, Link: link, Own: link.ID == 0 || link.OwnerID == actor.ID,
+		Preview: s.preview(f.Values), Done: linkDone[c.Query("done")],
+	}
+	filter := links.Filter{}
+	if !data.Own { // suggest the owner's tags, not the admin's
+		filter.OwnerID = link.OwnerID
+	}
+	var err error
+	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, filter); err != nil {
+		s.fail(c, err)
+		return
+	}
+	title := "Create link"
+	if link.ID != 0 {
+		title = "Edit link"
+	}
+	s.render(c, status, "link_form.html", view{Title: title, Data: data})
+}
+
+func (s *Server) newLinkForm(c *gin.Context) {
+	s.renderLinkForm(c, http.StatusOK, links.Link{}, form{Values: url.Values{}})
+}
+
+func (s *Server) createLink(c *gin.Context) {
+	actor, _ := currentUser(c)
+	link, err := s.links.Create(c.Request.Context(), actor, linkInput(c.Request.PostForm))
+	var problems users.FieldErrors
+	switch {
+	case errors.As(err, &problems):
+		s.renderLinkForm(c, http.StatusUnprocessableEntity, links.Link{}, form{Values: c.Request.PostForm, Problems: problems})
+	case err != nil:
+		s.refused(c, err)
+	default:
+		c.Redirect(http.StatusSeeOther, editPath(link.ID)+"?done=created")
+	}
+}
+
+func (s *Server) preview(values url.Values) preview {
+	if strings.TrimSpace(values.Get("destination")) == "" {
+		return preview{Hint: "Enter a destination to see where visitors will arrive."}
+	}
+	address, problems := s.links.Preview(linkInput(values))
+	if len(problems) > 0 {
+		return preview{Hint: "The final address appears here once the destination and UTM fields are valid."}
+	}
+	return preview{Address: address}
+}
+
+// previewLink answers htmx while someone fills in the form.
+func (s *Server) previewLink(c *gin.Context) {
+	var part bytes.Buffer
+	if err := s.pages["link_form.html"].ExecuteTemplate(&part, "preview", s.preview(c.Request.PostForm)); err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.Data(http.StatusOK, "text/html; charset=utf-8", part.Bytes())
+}
+
+func (s *Server) editLinkForm(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
+	}
+	values := url.Values{"destination": {link.Destination}, "title": {link.Title}, "tags": {strings.Join(link.Tags, ", ")}}
+	for _, p := range link.UTM.Params() {
+		values.Set(p.Name, p.Value)
+	}
+	s.renderLinkForm(c, http.StatusOK, link, form{Values: values})
+}
+
+func (s *Server) editLink(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
+	}
+	actor, _ := currentUser(c)
+	err := s.links.Edit(c.Request.Context(), actor, link.ID, linkInput(c.Request.PostForm))
+	var problems users.FieldErrors
+	switch {
+	case errors.As(err, &problems):
+		s.renderLinkForm(c, http.StatusUnprocessableEntity, link, form{Values: c.Request.PostForm, Problems: problems})
+	case err != nil:
+		s.refused(c, err)
+	default:
+		c.Redirect(http.StatusSeeOther, editPath(link.ID)+"?done=saved")
+	}
+}
+
+func (s *Server) disableLink(c *gin.Context) {
+	if link, ok := s.pathLink(c); ok {
+		actor, _ := currentUser(c)
+		s.finishLink(c, s.links.Disable(c.Request.Context(), actor, link.ID), "disabled")
+	}
+}
+
+func (s *Server) enableLink(c *gin.Context) {
+	if link, ok := s.pathLink(c); ok {
+		actor, _ := currentUser(c)
+		s.finishLink(c, s.links.Enable(c.Request.Context(), actor, link.ID), "enabled")
+	}
+}
+
+func (s *Server) deleteLinkForm(c *gin.Context) {
+	if link, ok := s.pathLink(c); ok {
+		s.render(c, http.StatusOK, "link_delete.html", view{Title: "Delete link", Narrow: true, Data: link})
+	}
+}
+
+func (s *Server) deleteLink(c *gin.Context) {
+	if link, ok := s.pathLink(c); ok {
+		actor, _ := currentUser(c)
+		s.finishLink(c, s.links.Delete(c.Request.Context(), actor, link.ID), "deleted")
+	}
+}
+
+// finishLink ends a change to a link and returns to the view it came from.
+func (s *Server) finishLink(c *gin.Context, err error, done string) {
+	if err != nil {
+		s.refused(c, err)
+		return
+	}
+	back, err := url.Parse(safeNext(c.Request.PostForm.Get("back")))
+	if err != nil {
+		back = &url.URL{Path: "/app"}
+	}
+	query := back.Query()
+	query.Set("done", done)
+	back.RawQuery = query.Encode()
+	c.Redirect(http.StatusSeeOther, back.String())
+}
+
+// pathLink loads the link named in the path, or ends the request. Someone
+// else's link looks the same as one that does not exist.
+func (s *Server) pathLink(c *gin.Context) (links.Link, bool) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		s.notFound(c)
+		return links.Link{}, false
+	}
+	actor, _ := currentUser(c)
+	link, err := s.links.Get(c.Request.Context(), actor, id)
+	if err != nil {
+		s.refused(c, err)
+		return links.Link{}, false
+	}
+	return link, true
+}
+
+func editPath(id int64) string { return "/app/links/" + strconv.FormatInt(id, 10) + "/edit" }

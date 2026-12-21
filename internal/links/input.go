@@ -1,0 +1,94 @@
+package links
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"penny/internal/destination"
+	"penny/internal/users"
+)
+
+const (
+	maxText = 200 // characters in a title or UTM field
+	maxTags = 10
+	maxTag  = 50 // characters in a tag
+)
+
+// Input is what a person can set about a link.
+type Input struct {
+	Destination string
+	Slug        string // only when creating; a slug never changes
+	Title       string
+	Tags        string // separated by commas
+	UTM         destination.UTM
+}
+
+// clean checks the input, apart from the slug, and returns it as it is stored.
+func (s *Service) clean(in Input) (Link, users.FieldErrors) {
+	problems := users.FieldErrors{}
+	link := Link{Destination: strings.TrimSpace(in.Destination), Title: strings.TrimSpace(in.Title)}
+
+	if text := destination.Check(link.Destination, s.ownHost); text != "" {
+		problems["destination"] = text
+	}
+	if text := textProblem(link.Title); text != "" {
+		problems["title"] = text
+	}
+
+	var text string
+	if link.Tags, text = cleanTags(in.Tags); text != "" {
+		problems["tags"] = text
+	}
+
+	link.UTM = destination.UTM{
+		Source: strings.TrimSpace(in.UTM.Source), Medium: strings.TrimSpace(in.UTM.Medium),
+		Campaign: strings.TrimSpace(in.UTM.Campaign), Term: strings.TrimSpace(in.UTM.Term),
+		Content: strings.TrimSpace(in.UTM.Content),
+	}
+	for _, p := range link.UTM.Params() {
+		if text := textProblem(p.Value); text != "" {
+			problems[p.Name] = text
+		}
+	}
+	return link, problems
+}
+
+func cleanTags(typed string) (tags []string, problem string) {
+	tags = []string{}             // stored as an empty list, not as nothing
+	if !utf8.ValidString(typed) { // changing to lowercase would hide it
+		return tags, badCharacters
+	}
+	for tag := range strings.SplitSeq(typed, ",") {
+		tag = cleanTag(tag)
+		if tag == "" || slices.Contains(tags, tag) {
+			continue
+		}
+		if utf8.RuneCountInString(tag) > maxTag {
+			return tags, "Use at most 50 characters for each tag."
+		}
+		if textProblem(tag) != "" {
+			return tags, badCharacters
+		}
+		tags = append(tags, tag)
+	}
+	if len(tags) > maxTags {
+		return tags, "Use at most 10 tags."
+	}
+	return tags, ""
+}
+
+func cleanTag(tag string) string { return strings.ToLower(strings.TrimSpace(tag)) }
+
+const badCharacters = "Use only letters, digits and common symbols."
+
+func textProblem(text string) string {
+	switch {
+	case utf8.RuneCountInString(text) > maxText:
+		return "Use at most 200 characters."
+	case !utf8.ValidString(text) || strings.ContainsFunc(text, unicode.IsControl):
+		return badCharacters
+	}
+	return ""
+}

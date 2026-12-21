@@ -2,8 +2,8 @@
 
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
-Penny is being built step by step. So far it has accounts: first-run setup, login, users and roles. Short links come next. See
-[docs/prd.md](docs/prd.md) for what is planned.
+Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, and an
+overview for admins. QR codes, expiry and click statistics come next. See [docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
 
@@ -41,6 +41,14 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 
 ## Everyday use
 
+- **Create a link**: enter where it should lead, and optionally choose the short address. It cannot be changed later, but the
+  destination can.
+- **Stop a link**: disabling can be undone. Deleting cannot, and nobody can ever use that short address again, so that an old printed
+  link never leads to someone else's page.
+- **Campaigns**: give links the same tag to find them together, and fill in the UTM fields so that your website's analytics can tell
+  where visitors came from.
+- **Everyone's links**: admins can choose "All links" or a person on the Links page.
+- **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you if you remove them.
 - **Add someone**: on the Users page, add the person and send them the link that Penny shows. They choose their own password with it.
 - **Forgotten password**: an admin creates a new link on the person's page.
 - **No admin can log in**: run this on the server, and open the link that it prints.
@@ -49,6 +57,7 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   docker compose exec app penny admin reset-password name@example.com
   ```
 
+- **The bare domain**: `ROOT_REDIRECT_URL` in `.env` sends people who open it to your main website instead of the dashboard.
 - **Your brand**: set a colour and a logo in `.env`. See `.env.example`.
 
 ## Development

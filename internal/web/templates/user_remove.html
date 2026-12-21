@@ -1,11 +1,16 @@
 {{define "content"}}
 <div class="card">
-  <h1>Remove {{.Data.Name}}?</h1>
-  <p>The account for {{.Data.Email}} is deleted and this person is logged out. This cannot be undone.</p>
+  <h1>Remove {{.Data.Account.Name}}?</h1>
+  <p>The account for {{.Data.Account.Email}} is deleted and this person is logged out. This cannot be undone.</p>
+  {{- if .Data.Links}}
+  <p>{{if eq .Data.Links 1}}1 short link moves to you and keeps{{else}}{{.Data.Links}} short links move to you and keep{{end}} working.</p>
+  {{- else}}
+  <p>This person has no short links.</p>
+  {{- end}}
   <p class="muted">To suspend access for a while, deactivate the account instead.</p>
   <div class="actions">
-    <form method="post" action="/app/users/{{.Data.ID}}/remove"><button class="button danger" type="submit">Remove user</button></form>
-    <a class="button plain" href="/app/users/{{.Data.ID}}/edit">Cancel</a>
+    <form method="post" action="/app/users/{{.Data.Account.ID}}/remove"><button class="button danger" type="submit">Remove user</button></form>
+    <a class="button plain" href="/app/users/{{.Data.Account.ID}}/edit">Cancel</a>
   </div>
 </div>
 {{end}}

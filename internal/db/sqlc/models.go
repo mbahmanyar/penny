@@ -6,6 +6,8 @@ package sqlc
 
 import (
 	"time"
+
+	"penny/internal/destination"
 )
 
 type AuditLog struct {
@@ -15,6 +17,19 @@ type AuditLog struct {
 	Target *string
 	Source string
 	Ts     time.Time
+}
+
+type Link struct {
+	ID          int64
+	UserID      int64
+	Slug        string
+	Destination string
+	Title       string
+	Tags        []string
+	Utm         destination.UTM
+	DisabledAt  *time.Time
+	CreatedAt   time.Time
+	DeletedAt   *time.Time
 }
 
 type PasswordToken struct {

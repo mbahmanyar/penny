@@ -7,7 +7,7 @@ import (
 
 func TestEveryPageLeadsToSetupUntilThereIsAnAdmin(t *testing.T) {
 	s := newSite(t, testBase)
-	for _, path := range []string{"/", "/app", "/app/users", "/login", "/nope"} {
+	for _, path := range []string{"/app", "/app/users", "/login"} {
 		wantRedirect(t, path, s.get(path), "/setup")
 	}
 	wantRedirect(t, "a form", s.post("/login", nil), "/setup")
@@ -38,10 +38,10 @@ func TestSetupShowsProblemsAndKeepsWhatWasTyped(t *testing.T) {
 
 func TestSetupSignsInAndThenCloses(t *testing.T) {
 	s, cookie := newReadySite(t, testBase)
-	if page := body(t, s.get("/app", cookie)); !strings.Contains(page, "Welcome, Bita") {
+	if page := body(t, s.get("/app", cookie)); !strings.Contains(page, "Bita") {
 		t.Errorf("start page = %s", page)
 	}
-	wantRedirect(t, "/", s.get("/", cookie), "/app")
+	wantRedirect(t, "/", s.get("/", cookie), testBase+"/app")
 	wantStatus(t, "GET /setup", s.get("/setup"), 404)
 	wantStatus(t, "POST /setup", s.post("/setup", s.setupValues()), 404)
 	if n := s.count("SELECT count(*) FROM users"); n != 1 {

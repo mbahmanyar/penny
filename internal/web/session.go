@@ -48,6 +48,12 @@ func (s *Server) requireUser(c *gin.Context) {
 		}
 		s.setSession(c, "", -1)
 	}
+	if c.GetHeader("HX-Request") != "" {
+		// htmx would follow a redirect and find no list on the login page.
+		c.Header("HX-Redirect", "/login")
+		c.AbortWithStatus(http.StatusOK)
+		return
+	}
 	to := "/login"
 	if c.Request.Method == http.MethodGet {
 		to += "?next=" + url.QueryEscape(c.Request.URL.RequestURI())

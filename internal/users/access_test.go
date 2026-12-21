@@ -135,3 +135,76 @@ func TestRemoveUser(t *testing.T) {
 		t.Errorf("the email cannot be used again: %v", err)
 	}
 }
+
+// addLink adds a short link straight to the database.
+func addLink(t *testing.T, s *Service, owner User, slug string) {
+	t.Helper()
+	if _, err := s.pool.Exec(t.Context(), `INSERT INTO links (user_id, slug, destination, title, tags, utm)
+		VALUES ($1, $2, 'https://example.com', 'Title', '{a,b}', '{"source": "x"}')`, owner.ID, slug); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLinksOutliveTheirOwner(t *testing.T) {
+	s, admin := withAdmin(t)
+	u := addUser(t, s, "a@example.com", RoleUser)
+	for _, slug := range []string{"active", "disabled", "deleted"} {
+		addLink(t, s, u, slug)
+	}
+	if _, err := s.pool.Exec(t.Context(), `UPDATE links SET disabled_at = CASE slug WHEN 'disabled' THEN now() END,
+		deleted_at = CASE slug WHEN 'deleted' THEN now() END`); err != nil {
+		t.Fatal(err)
+	}
+	const everything = "SELECT string_agg(concat_ws('|', id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at), ' ' ORDER BY id) FROM links"
+	read := func() (all string) {
+		t.Helper()
+		if err := s.pool.QueryRow(t.Context(), everything).Scan(&all); err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	before := read()
+
+	if err := s.Deactivate(t.Context(), admin, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM links WHERE user_id = $1", u.ID); n != 3 || read() != before {
+		t.Error("deactivating changed the links")
+	}
+	if err := s.RemoveUser(t.Context(), u, u.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("refused removal: %v", err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM links WHERE user_id = $1", u.ID); n != 3 {
+		t.Error("a refused removal moved links")
+	}
+	if err := s.RemoveUser(t.Context(), admin, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM links WHERE user_id = $1", admin.ID); n != 3 || read() != before {
+		t.Errorf("%d links moved; before and after:\n%s\n%s", n, before, read())
+	}
+}
+
+func TestLinkCreatedDuringRemoval(t *testing.T) {
+	for i := range 10 {
+		s, admin := withAdmin(t)
+		u := addUser(t, s, "a@example.com", RoleUser)
+		var wg sync.WaitGroup
+		var createErr, removeErr error
+		wg.Go(func() {
+			_, createErr = s.pool.Exec(t.Context(), "INSERT INTO links (user_id, slug, destination) VALUES ($1, 'race', 'https://example.com')", u.ID)
+		})
+		wg.Go(func() { removeErr = s.RemoveUser(t.Context(), admin, u.ID) })
+		wg.Wait()
+		if removeErr != nil {
+			t.Fatalf("run %d: %v", i, removeErr)
+		}
+		want := 1
+		if createErr != nil {
+			want = 0
+		}
+		if n := count(t, s, "SELECT count(*) FROM links WHERE user_id = $1", admin.ID); n != want {
+			t.Errorf("run %d: the admin has %d links, want %d", i, n, want)
+		}
+	}
+}

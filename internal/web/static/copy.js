@@ -1,20 +1,35 @@
-// Shows a working copy button next to a set-password link. Without this script
-// the link can still be selected and copied by hand.
-document.querySelectorAll("button[data-copy]").forEach((button) => {
-  const input = document.getElementById(button.dataset.copy);
-  const status = document.getElementById(button.dataset.status);
-  button.hidden = false;
-  button.addEventListener("click", async () => {
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(input.value);
-      copied = true;
-    } catch {
-      // The clipboard API needs HTTPS or localhost.
-      input.focus();
-      input.select();
-      copied = document.execCommand("copy");
-    }
-    status.textContent = copied ? "Copied." : "Press Ctrl+C or Cmd+C to copy.";
-  });
+// Makes every button with data-copy copy that text. There is one listener for
+// the whole page, so buttons that htmx adds later work as well. Without this
+// script the buttons stay hidden, and the text can be copied by hand.
+document.documentElement.classList.add("js");
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // The clipboard API needs HTTPS or localhost.
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-copy]");
+  if (!button) return;
+  const copied = await copyText(button.dataset.copy);
+  button.focus();
+  // The message below can be out of sight in a long list.
+  button.dataset.label ??= button.textContent;
+  button.textContent = copied ? "Copied" : "Not copied";
+  clearTimeout(button.timer);
+  button.timer = setTimeout(() => { button.textContent = button.dataset.label; }, 2000);
+  document.getElementById("copy-status").textContent = copied
+    ? `Copied ${button.dataset.copy}`
+    : "Copying did not work. Select the address and copy it by hand.";
 });

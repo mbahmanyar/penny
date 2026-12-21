@@ -3,7 +3,8 @@
 Penny speaks plain HTTP. On a public server, something in front of it must provide HTTPS: the supplied Caddy, or a reverse proxy
 that you already have. A CDN can sit in front of either.
 
-Set `BASE_URL` to the public address, for example `https://links.example.com`. Penny then accepts requests for that host only.
+Set `BASE_URL` to the public address, for example `https://links.example.com`. The dashboard then
+answers on that host only. Short links answer on every host that reaches the server; see [Changing the domain](#changing-the-domain).
 
 ## Which setup is yours?
 
@@ -164,6 +165,16 @@ Allow only those ranges in the firewall here too.
 - **Caching**: off for everything except `/static`. A cached page could show old data, or someone else's.
 - **Browser challenges**: off for short links. They break link previews and programs.
 - **HTTPS to the server**: on, with the certificate checked. Cloudflare calls this "Full (strict)".
+
+## Changing the domain
+
+Set `BASE_URL` to the new address and start Penny again. New short addresses use it, and everyone has to log in once more.
+
+Links on the old domain keep working as long as it still points to the server, so keep it registered and leave it in your proxy and
+CDN. This matters most for anything printed. The dashboard does not open on the old domain.
+
+The supplied Caddy answers only for `BASE_URL`. To keep an old domain, add it to the line with the address in `Caddyfile`, after a
+comma: `{$BASE_URL}, https://old.example.com {`.
 
 ## Check that it works
 

@@ -10,15 +10,27 @@
   {{- if hasAsset "brand.css"}}
   <link rel="stylesheet" href="{{asset "brand.css"}}">
   {{- end}}
+  {{- if not .Visitor}}
   <script src="{{asset "copy.js"}}" defer></script>
+  {{- end}}
+  {{- if .User}}
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+  <script src="{{asset "htmx.min.js"}}" defer></script>
+  <script src="{{asset "tags.js"}}" defer></script>
+  {{- end}}
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="bar">
     <div class="bar-in">
-      <a class="brand" href="/app">{{with logo}}<img src="{{asset .}}" alt="Penny">{{else}}Penny{{end}}</a>
+      {{- if .Visitor}}
+      <span class="brand">{{template "brand"}}</span>
+      {{- else}}
+      <a class="brand" href="/app">{{template "brand"}}</a>
+      {{- end}}
       {{- with .User}}
       <nav aria-label="Main">
+        <a href="/app">Links</a>
         {{- if .IsAdmin}}
         <a href="/app/users">Users</a>
         {{- end}}
