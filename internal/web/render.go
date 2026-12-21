@@ -18,10 +18,11 @@ var templateFiles embed.FS
 
 // view is what every page template receives.
 type view struct {
-	Title  string
-	Narrow bool
-	User   *users.User
-	Data   any
+	Title   string
+	Narrow  bool
+	Visitor bool // for people who follow a short link: no way into the dashboard
+	User    *users.User
+	Data    any
 }
 
 // form carries typed values and their problems back to the page.
@@ -33,6 +34,9 @@ type form struct {
 
 type field struct {
 	Name, Label, Type, Autocomplete, Hint, Value, Problem string
+
+	Optional bool
+	List     string // the ID of a list of suggestions
 }
 
 // Field prepares one input. A password is never sent back to the browser.
@@ -44,9 +48,23 @@ func (f form) Field(name, label, kind, autocomplete, hint string) field {
 	return out
 }
 
-func parseTemplates(assets *assets) (map[string]*template.Template, error) {
+// Optional prepares an input that may stay empty.
+func (f form) Optional(name, label, hint string) field {
+	out := f.Field(name, label, "text", "off", hint)
+	out.Optional = true
+	return out
+}
+
+// Suggest is Optional with a list of suggestions.
+func (f form) Suggest(name, label, hint, list string) field {
+	out := f.Optional(name, label, hint)
+	out.List = list
+	return out
+}
+
+func parseTemplates(assets *assets, shortAddress func(string) string) (map[string]*template.Template, error) {
 	base, err := template.New("layout.html").Funcs(template.FuncMap{
-		"asset": assets.url, "hasAsset": assets.has, "logo": assets.logo,
+		"asset": assets.url, "hasAsset": assets.has, "logo": assets.logo, "short": shortAddress,
 	}).
 		ParseFS(templateFiles, "templates/layout.html", "templates/partials.html")
 	if err != nil {
@@ -96,6 +114,17 @@ func (s *Server) errorPage(c *gin.Context, status int, title, text string) {
 
 func (s *Server) notFound(c *gin.Context) {
 	s.errorPage(c, http.StatusNotFound, "Page not found", "This page does not exist, or you do not have access to it.")
+}
+
+// visitorPage ends the request of someone who followed a short link.
+func (s *Server) visitorPage(c *gin.Context, status int, title, text string) {
+	c.Abort()
+	s.render(c, status, "visitor.html", view{Title: title, Narrow: true, Visitor: true, Data: text})
+}
+
+// unknownPage answers for addresses that are neither a page nor a short link.
+func (s *Server) unknownPage(c *gin.Context) {
+	s.visitorPage(c, http.StatusNotFound, "Page not found", "There is nothing at this address. Check it for typing mistakes.")
 }
 
 // fail logs an unexpected error and shows a page without its details.

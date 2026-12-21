@@ -89,3 +89,22 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		}
 	}
 }
+
+func TestRootRedirect(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "", " https://www.example.com ": "https://www.example.com", "https://example.com/کتاب": "https://example.com/%DA%A9%D8%AA%D8%A7%D8%A8",
+	} {
+		v := valid()
+		v["ROOT_REDIRECT_URL"] = in
+		if cfg, err := Load(env(v)); err != nil || cfg.RootRedirect != want {
+			t.Errorf("%q: got %q, %v", in, cfg.RootRedirect, err)
+		}
+	}
+	for _, in := range []string{"www.example.com", "ftp://example.com", "https://links.example.com/app", "http://LINKS.example.com:8080"} {
+		v := valid()
+		v["ROOT_REDIRECT_URL"], v["LISTEN_ADDR"] = in, "nonsense"
+		if _, err := Load(env(v)); err == nil || !strings.Contains(err.Error(), "ROOT_REDIRECT_URL") || !strings.Contains(err.Error(), "LISTEN_ADDR") {
+			t.Errorf("%s: got %v", in, err)
+		}
+	}
+}

@@ -74,11 +74,23 @@ func (s *Server) secureHeaders(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
 }
 
+// isPublic reports whether the request is for a short link, the bare domain or a
+// static file. These answer on every host, so that short links on an old domain
+// keep working. It looks at the route that matched, never at the path, so no
+// dashboard page can pass as one of them.
+func isPublic(c *gin.Context) bool {
+	switch c.FullPath() {
+	case slugPath, "/", staticPath:
+		return true
+	}
+	return false
+}
+
 // checkHost keeps the dashboard on its own address. The health check answers
 // anywhere, because it is called from inside the container.
 func (s *Server) checkHost(c *gin.Context) {
-	if route(c) != healthPath && config.NormalizeHost(s.baseURL.Scheme, c.Request.Host) != s.baseURL.Host {
-		s.notFound(c)
+	if !isPublic(c) && route(c) != healthPath && config.NormalizeHost(s.baseURL.Scheme, c.Request.Host) != s.baseURL.Host {
+		s.unknownPage(c)
 	}
 }
 
@@ -89,8 +101,12 @@ func (s *Server) checkOrigin(c *gin.Context) {
 	}
 }
 
-// readForm parses the form, so that handlers can use c.Request.PostForm.
+// readForm parses the form, so that handlers can use c.Request.PostForm. That
+// also parses the query, and a malformed one must not stop a short link.
 func (s *Server) readForm(c *gin.Context) {
+	if isPublic(c) {
+		return
+	}
 	err := c.Request.ParseForm()
 	var tooLarge *http.MaxBytesError
 	switch {

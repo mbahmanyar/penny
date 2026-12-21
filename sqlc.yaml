@@ -18,3 +18,7 @@ sql:
               import: time
               type: Time
               pointer: true
+          - column: links.utm
+            go_type:
+              import: penny/internal/destination
+              type: UTM

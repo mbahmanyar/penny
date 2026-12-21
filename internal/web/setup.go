@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -12,8 +11,7 @@ import (
 
 // redirectToSetup sends every page to setup while Penny has no admin.
 func (s *Server) redirectToSetup(c *gin.Context) {
-	path := c.Request.URL.Path
-	if path == "/setup" || path == healthPath || strings.HasPrefix(path, "/static/") {
+	if isPublic(c) || route(c) == "/setup" || route(c) == healthPath {
 		return
 	}
 	needed, err := s.users.NeedsSetup(c.Request.Context())
