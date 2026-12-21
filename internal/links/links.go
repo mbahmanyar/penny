@@ -33,15 +33,35 @@ type Link struct {
 	UTM         destination.UTM
 	DisabledAt  *time.Time
 	CreatedAt   time.Time
+	// ExpiresAt is when the link stops leading to its destination, or nil.
+	ExpiresAt *time.Time
+	// FallbackURL is where visitors go once the link has expired, or "".
+	FallbackURL string
+	// HasPassword says whether visitors must enter a password. The hash itself
+	// never leaves the service.
+	HasPassword bool
 }
 
 // Disabled reports whether the link is switched off.
 func (l Link) Disabled() bool { return l.DisabledAt != nil }
 
+// Status is StatusActive, StatusDisabled or StatusExpired at the time now. A
+// link that is disabled and expired counts as disabled, as for visitors.
+func (l Link) Status(now time.Time) string {
+	switch {
+	case l.DisabledAt != nil:
+		return StatusDisabled
+	case l.ExpiresAt != nil && !l.ExpiresAt.After(now):
+		return StatusExpired
+	}
+	return StatusActive
+}
+
 func fromRow(row sqlc.Link, owner string) Link {
 	return Link{
 		ID: row.ID, OwnerID: row.UserID, OwnerName: owner, Slug: row.Slug, Destination: row.Destination,
 		Title: row.Title, Tags: row.Tags, UTM: row.Utm, DisabledAt: row.DisabledAt, CreatedAt: row.CreatedAt,
+		ExpiresAt: row.ExpiresAt, FallbackURL: row.FallbackUrl, HasPassword: row.PasswordHash != nil,
 	}
 }
 
@@ -50,14 +70,16 @@ type Service struct {
 	pool    *pgxpool.Pool
 	queries *sqlc.Queries
 	ownHost string
+	zone    *time.Location
 	now     func() time.Time
 	newSlug func() string
 }
 
 // NewService returns a service that stores its data in the given database.
-// Links cannot lead to ownHost, the host that Penny itself runs on.
-func NewService(pool *pgxpool.Pool, ownHost string) *Service {
-	return &Service{pool: pool, queries: sqlc.New(pool), ownHost: ownHost, now: time.Now, newSlug: randomSlug}
+// Links cannot lead to ownHost, the host that Penny itself runs on. Times are
+// entered and shown in zone.
+func NewService(pool *pgxpool.Pool, ownHost string, zone *time.Location) *Service {
+	return &Service{pool: pool, queries: sqlc.New(pool), ownHost: ownHost, zone: zone, now: time.Now, newSlug: randomSlug}
 }
 
 // randomTries is far more than chance needs, with 27 billion slugs.

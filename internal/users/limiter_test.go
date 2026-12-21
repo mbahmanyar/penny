@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
+
+	"penny/internal/attempts"
 )
 
 var (
@@ -15,44 +15,35 @@ var (
 	elsewhere = netip.MustParseAddr("203.0.113.2")
 )
 
-type clock struct{ t time.Time }
+// The limiter itself is tested in internal/attempts. These tests check the
+// numbers and keys that sign-in uses.
 
-func (c *clock) now() time.Time          { return c.t }
-func (c *clock) advance(d time.Duration) { c.t = c.t.Add(d) }
-
-func newTestLimiter() (*limiter, *clock) {
-	c := &clock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
-	return newLimiter(c.now), c
+func newTestLimiter() *attempts.Limiter {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	return attempts.New(limitWindow, func() time.Time { return now })
 }
 
-// fail makes one failed attempt and returns how many limits it reached.
-func fail(t *testing.T, l *limiter, email string, from netip.Addr) int {
+func fail(t *testing.T, l *attempts.Limiter, email string, from netip.Addr) {
 	t.Helper()
-	a, err := l.reserve(email, from)
+	a, err := l.Reserve(signInRules(email, from)...)
 	if err != nil {
 		t.Fatalf("%s from %s: %v", email, from, err)
 	}
-	return a.failed()
+	a.Failed()
 }
 
-func refused(l *limiter, email string, from netip.Addr) bool {
-	a, err := l.reserve(email, from)
+func refused(l *attempts.Limiter, email string, from netip.Addr) bool {
+	a, err := l.Reserve(signInRules(email, from)...)
 	if err == nil {
-		a.cancelled()
+		a.Cancelled()
 	}
 	return errors.As(err, &TooManyAttempts{})
 }
 
 func TestLimitPerEmailAndAddress(t *testing.T) {
-	l, _ := newTestLimiter()
-	for i := range pairLimit {
-		want := 0
-		if i == pairLimit-1 {
-			want = 1
-		}
-		if got := fail(t, l, "a", here); got != want {
-			t.Errorf("failure %d reported %d limits, want %d", i+1, got, want)
-		}
+	l := newTestLimiter()
+	for range pairLimit {
+		fail(t, l, "a", here)
 	}
 	if !refused(l, "a", here) {
 		t.Error("a sixth attempt was allowed")
@@ -66,7 +57,7 @@ func TestLimitPerEmailAndAddress(t *testing.T) {
 }
 
 func TestLimitPerAddress(t *testing.T) {
-	l, _ := newTestLimiter()
+	l := newTestLimiter()
 	for i := range addressLimit {
 		fail(t, l, fmt.Sprint("user", i), here)
 	}
@@ -78,60 +69,15 @@ func TestLimitPerAddress(t *testing.T) {
 	}
 }
 
-func TestLimitWindowSlides(t *testing.T) {
-	l, c := newTestLimiter()
-	fail(t, l, "a", here)
-	c.advance(14 * time.Minute)
-	for range 4 {
-		fail(t, l, "a", here)
-	}
-	_, err := l.reserve("a", here)
-	var limit TooManyAttempts
-	if !errors.As(err, &limit) || limit.RetryAfter != time.Minute {
-		t.Fatalf("got %v, want a wait of one minute", err)
-	}
-	c.advance(time.Minute)
-	if got := fail(t, l, "a", here); got != 0 {
-		t.Error("the same limit was reported twice within 15 minutes")
-	}
-	if !refused(l, "a", here) {
-		t.Error("only the oldest failure should be forgotten")
-	}
-	c.advance(limitWindow)
-	for i := range pairLimit {
-		if got := fail(t, l, "a", here); i == pairLimit-1 && got != 1 {
-			t.Error("a limit reached later was not reported")
-		}
-	}
-}
-
-func TestParallelGuessesCannotPassTheLimit(t *testing.T) {
-	l, _ := newTestLimiter()
-	var checked atomic.Int32
-	var wg sync.WaitGroup
-	for range 50 {
-		wg.Go(func() {
-			if a, err := l.reserve("a", here); err == nil {
-				checked.Add(1)
-				time.Sleep(10 * time.Millisecond)
-				a.failed()
-			}
-		})
-	}
-	wg.Wait()
-	if n := checked.Load(); n > pairLimit {
-		t.Errorf("%d passwords were checked", n)
-	}
-}
-
 func TestSuccessClearsOnlyThePair(t *testing.T) {
-	l, _ := newTestLimiter()
+	l := newTestLimiter()
 	for range addressLimit / (pairLimit - 1) {
 		for range pairLimit - 1 {
 			fail(t, l, "own account", here)
 		}
-		if a, err := l.reserve("own account", here); err == nil {
-			a.succeeded()
+		rules := signInRules("own account", here)
+		if a, err := l.Reserve(rules...); err == nil {
+			a.Succeeded(rules[0].Key)
 		}
 	}
 	if !refused(l, "victim", here) {
@@ -139,37 +85,12 @@ func TestSuccessClearsOnlyThePair(t *testing.T) {
 	}
 }
 
-func TestCancelledAttemptsDoNotCount(t *testing.T) {
-	l, _ := newTestLimiter()
-	for range 30 {
-		if refused(l, "a", here) {
-			t.Fatal("refused")
-		}
+func TestIPv6BlockCountsAsOneAddress(t *testing.T) {
+	l := newTestLimiter()
+	for i := range pairLimit {
+		fail(t, l, "a", netip.MustParseAddr(fmt.Sprintf("2001:db8:1:2::%x", i+1)))
 	}
-}
-
-func TestAddressBlock(t *testing.T) {
-	for in, want := range map[string]string{
-		"203.0.113.1":                      "203.0.113.1",
-		"::ffff:203.0.113.1":               "203.0.113.1",
-		"2001:db8:1:2::1":                  "2001:db8:1:2::/64",
-		"2001:db8:1:2:ffff:ffff:ffff:ffff": "2001:db8:1:2::/64",
-		"fe80::1%eth0":                     "fe80::/64",
-	} {
-		if got := addressBlock(netip.MustParseAddr(in)); got != want {
-			t.Errorf("%s: got %s, want %s", in, got, want)
-		}
-	}
-}
-
-func TestSweepForgetsOldEntries(t *testing.T) {
-	l, c := newTestLimiter()
-	for i := range 10 {
-		fail(t, l, fmt.Sprint(i), here)
-	}
-	c.advance(2 * limitWindow)
-	refused(l, "x", elsewhere)
-	if n := len(l.entries); n != 2 {
-		t.Errorf("%d entries are kept, want the 2 just used", n)
+	if !refused(l, "a", netip.MustParseAddr("2001:db8:1:2::ffff")) {
+		t.Error("another address in the same /64 was allowed")
 	}
 }

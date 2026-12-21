@@ -20,8 +20,8 @@
 
 **Purpose**: The dependency and the time zone data that the plan allows.
 
-- [ ] T001 [P] Add `github.com/boombuler/barcode` v1.2.0 and `github.com/makiuchi-d/gozxing` v0.1.1 to `go.mod` and `go.sum`. gozxing may be imported only from `_test.go` files, so that it is not built into the binary
-- [ ] T002 [P] Import `time/tzdata` in `cmd/penny/main.go`, with a comment that the Alpine image has no zone data
+- [X] T001 [P] Add `github.com/boombuler/barcode` v1.2.0 and `github.com/makiuchi-d/gozxing` v0.1.1 to `go.mod` and `go.sum`. gozxing may be imported only from `_test.go` files, so that it is not built into the binary
+- [X] T002 [P] Import `time/tzdata` in `cmd/penny/main.go`, with a comment that the Alpine image has no zone data
 
 **Checkpoint**: `go build ./...` succeeds and all 002 tests still pass.
 
@@ -33,24 +33,24 @@
 
 ### Shared code moves
 
-- [ ] T003 Move the argon2id hasher from `internal/users/password.go` to `internal/password/password.go`, with its tests from `internal/users/password_test.go` to `internal/password/password_test.go`. Export `Hasher`, `NewHasher(slots int)`, `Hash`, `Verify` and the dummy hash for missing accounts; keep the parameters of 001 and the wait for a free slot. The password rules (10 to 128 characters, common passwords) stay in `internal/users/password.go`. `internal/users/service.go` creates its hasher with 4 slots, as now. No change in behaviour: every 001 test passes unchanged
-- [ ] T004 Move the limiter from `internal/users/limiter.go` to `internal/attempts/attempts.go`, with its tests to `internal/attempts/attempts_test.go`. Make it general: `New(window, now)`, and `Reserve` taking rules of a key and a limit. Keep reserving before the check, `Failed` returning newly reached limits, `Succeeded` clearing the failures of chosen keys only, `Cancelled`, sweeping, and the IPv6 /64 block (exported as `AddressBlock`). Move `TooManyAttempts` there and use it in `internal/users/signin.go`, `internal/web/login.go` and `internal/web/settings.go`. Sign-in keeps "5 per email and address, 20 per address in 15 minutes", and its tests pass unchanged (needs T003, which also edits `internal/users/service.go`)
+- [X] T003 Move the argon2id hasher from `internal/users/password.go` to `internal/password/password.go`, with its tests from `internal/users/password_test.go` to `internal/password/password_test.go`. Export `Hasher`, `NewHasher(slots int)`, `Hash`, `Verify` and the dummy hash for missing accounts; keep the parameters of 001 and the wait for a free slot. The password rules (10 to 128 characters, common passwords) stay in `internal/users/password.go`. `internal/users/service.go` creates its hasher with 4 slots, as now. No change in behaviour: every 001 test passes unchanged
+- [X] T004 Move the limiter from `internal/users/limiter.go` to `internal/attempts/attempts.go`, with its tests to `internal/attempts/attempts_test.go`. Make it general: `New(window, now)`, and `Reserve` taking rules of a key and a limit. Keep reserving before the check, `Failed` returning newly reached limits, `Succeeded` clearing the failures of chosen keys only, `Cancelled`, sweeping, and the IPv6 /64 block (exported as `AddressBlock`). Move `TooManyAttempts` there and use it in `internal/users/signin.go`, `internal/web/login.go` and `internal/web/settings.go`. Sign-in keeps "5 per email and address, 20 per address in 15 minutes", and its tests pass unchanged (needs T003, which also edits `internal/users/service.go`)
 
 ### Database
 
-- [ ] T005 Write `internal/db/migrations/0003_expiry_password.up.sql`, wrapped in a transaction, adding to `links`: `expires_at` timestamptz, nullable, "Whole minutes" (check that it equals `date_trunc('minute', expires_at)`); `fallback_url` text not null default `''`, "Up to 2,048 characters; empty when there is none"; `password_hash` text, nullable, "argon2id in the format of 001; null when there is no password". No new index
-- [ ] T006 Test in `internal/db/db_test.go` that a 002 database with links migrates, that existing links get no expiry, an empty fallback address and no password, and that the checks reject a fallback address of 2,049 characters and an expiry with seconds (needs T005)
-- [ ] T007 Extend `internal/db/queries/links.sql` and generate `internal/db/sqlc/` with the command in `README.md`: `CreateLink` and `UpdateLink` take `expires_at` and `fallback_url`; `SetLinkPassword` sets or clears `password_hash` (after `LockLink`, like the other changes); `ListLinks` and `CountLinks` take `@now` and accept the status `expired`, where expired means "`expires_at` is set and not after now" and not disabled, and `active` excludes expired links (needs T005)
+- [X] T005 Write `internal/db/migrations/0003_expiry_password.up.sql`, wrapped in a transaction, adding to `links`: `expires_at` timestamptz, nullable, "Whole minutes" (check that it equals `date_trunc('minute', expires_at)`); `fallback_url` text not null default `''`, "Up to 2,048 characters; empty when there is none"; `password_hash` text, nullable, "argon2id in the format of 001; null when there is no password". No new index
+- [X] T006 Test in `internal/db/db_test.go` that a 002 database with links migrates, that existing links get no expiry, an empty fallback address and no password, and that the checks reject a fallback address of 2,049 characters and an expiry with seconds (needs T005)
+- [X] T007 Extend `internal/db/queries/links.sql` and generate `internal/db/sqlc/` with the command in `README.md`: `CreateLink` and `UpdateLink` take `expires_at` and `fallback_url`; `SetLinkPassword` sets or clears `password_hash` (after `LockLink`, like the other changes); `ListLinks` and `CountLinks` take `@now` and accept the status `expired`, where expired means "`expires_at` is set and not after now" and not disabled, and `active` excludes expired links (needs T005)
 
 ### Setting
 
-- [ ] T008 [P] Test `TIMEZONE` in `internal/config/config_test.go`: empty gives UTC, `Europe/Berlin` is accepted, `Local` and an unknown name are refused and listed with other problems
-- [ ] T009 Read `TIMEZONE` into a `*time.Location` in `internal/config/config.go`, refusing `Local` (contracts/settings.md). Pass it from `cmd/penny/main.go` to `links.NewService` and to `web.Options`, and add it to `compose.yaml` and `.env.example` with an example of `Europe/Berlin` (needs T008)
+- [X] T008 [P] Test `TIMEZONE` in `internal/config/config_test.go`: empty gives UTC, `Europe/Berlin` is accepted, `Local` and an unknown name are refused and listed with other problems
+- [X] T009 Read `TIMEZONE` into a `*time.Location` in `internal/config/config.go`, refusing `Local` (contracts/settings.md). Pass it from `cmd/penny/main.go` to `links.NewService` and to `web.Options`, and add it to `compose.yaml` and `.env.example` with an example of `Europe/Berlin` (needs T008)
 
 ### Link fields
 
-- [ ] T010 [P] Test in `internal/links/links_test.go` the worked-out status from the "Status" table in data-model.md, at a fixed time: active, disabled, expired at exactly the expiry minute and not one minute before, and disabled taking precedence over expired
-- [ ] T011 Add `ExpiresAt`, `FallbackURL` and `HasPassword` to `Link` in `internal/links/links.go`, filled in `fromRow`, and `Status(now)` with the constants `active`, `disabled` and `expired`. The password hash is never copied into `Link`. Give `Service` the time zone and the current time (`now`) (needs T007, T009, T010)
+- [X] T010 [P] Test in `internal/links/links_test.go` the worked-out status from the "Status" table in data-model.md, at a fixed time: active, disabled, expired at exactly the expiry minute and not one minute before, and disabled taking precedence over expired
+- [X] T011 Add `ExpiresAt`, `FallbackURL` and `HasPassword` to `Link` in `internal/links/links.go`, filled in `fromRow`, and `Status(now)` with the constants `active`, `disabled` and `expired`. The password hash is never copied into `Link`. Give `Service` the time zone and the current time (`now`) (needs T007, T009, T010)
 
 **Checkpoint**: The columns exist and every 002 test still passes. Nothing new is visible yet.
 

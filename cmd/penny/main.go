@@ -13,6 +13,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// The Alpine image has no time zone data, and TIMEZONE needs it.
+	_ "time/tzdata"
 
 	"penny/internal/config"
 	"penny/internal/db"
@@ -78,8 +80,8 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 		return err
 	}
 	handler, err := web.New(web.Options{
-		BaseURL: cfg.BaseURL, Users: service, Links: links.NewService(pool, cfg.BaseURL.Hostname()),
-		RootRedirect: cfg.RootRedirect, Ping: pool.Ping, Log: logger,
+		BaseURL: cfg.BaseURL, Users: service, Links: links.NewService(pool, cfg.BaseURL.Hostname(), cfg.TimeZone),
+		RootRedirect: cfg.RootRedirect, TimeZone: cfg.TimeZone, Ping: pool.Ping, Log: logger,
 		Proxy: cfg.Proxy, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
 	})
 	if err != nil {

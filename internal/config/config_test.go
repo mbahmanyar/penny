@@ -108,3 +108,21 @@ func TestRootRedirect(t *testing.T) {
 		}
 	}
 }
+
+func TestTimeZone(t *testing.T) {
+	for in, want := range map[string]string{"": "UTC", "UTC": "UTC", "Europe/Berlin": "Europe/Berlin", " Asia/Tehran ": "Asia/Tehran"} {
+		v := valid()
+		v["TIMEZONE"] = in
+		cfg, err := Load(env(v))
+		if err != nil || cfg.TimeZone == nil || cfg.TimeZone.String() != want {
+			t.Errorf("%q: got %v, %v", in, cfg.TimeZone, err)
+		}
+	}
+	for _, in := range []string{"Local", "Nowhere/City", "../etc/passwd", "+03:30"} {
+		v := valid()
+		v["TIMEZONE"], v["LISTEN_ADDR"] = in, "nonsense"
+		if _, err := Load(env(v)); err == nil || !strings.Contains(err.Error(), "TIMEZONE") || !strings.Contains(err.Error(), "LISTEN_ADDR") {
+			t.Errorf("%q: got %v", in, err)
+		}
+	}
+}

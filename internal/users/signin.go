@@ -33,30 +33,31 @@ func (s *Service) SignIn(ctx context.Context, email, password string, from netip
 // checkPassword runs then for the active account with this email if the password
 // is right. Every failure takes equally long and counts towards the limits.
 func (s *Service) checkPassword(ctx context.Context, email, password string, from netip.Addr, then func(User) error) error {
-	try, err := s.limiter.reserve(email, from)
+	rules := signInRules(email, from)
+	try, err := s.limiter.Reserve(rules...)
 	if err != nil {
 		return err
 	}
 	var u User
 	if emailProblem(email) == "" { // anything else cannot be an account
 		if u, err = found(s.queries.GetUserByEmail(ctx, email)); err != nil && !errors.Is(err, ErrNotFound) {
-			try.cancelled()
+			try.Cancelled()
 			return err
 		}
 	}
 	hash := u.passwordHash
 	if hash == "" {
-		hash = s.hasher.dummy
+		hash = s.hasher.Dummy
 	}
-	ok, err := s.hasher.verify(ctx, hash, password)
+	ok, err := s.hasher.Verify(ctx, hash, password)
 	if err != nil {
-		try.cancelled()
+		try.Cancelled()
 		return err
 	}
 	if ok && u.Status() == StatusActive {
 		err := then(u)
 		if !errors.Is(err, ErrNotFound) {
-			try.succeeded()
+			try.Succeeded(rules[0].Key)
 			return err
 		}
 		// The account changed while the password was checked.
@@ -64,7 +65,7 @@ func (s *Service) checkPassword(ctx context.Context, email, password string, fro
 
 	// The visitor may have left, but the entry still belongs in the log.
 	ctx = context.WithoutCancel(ctx)
-	for range try.failed() {
+	for range try.Failed() {
 		entry := sqlc.WriteAuditParams{Event: eventLoginLimitReached, Source: sourceWeb}
 		if u.ID != 0 {
 			text := target(u)

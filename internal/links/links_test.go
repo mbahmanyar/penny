@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"penny/internal/db/dbtest"
 	"penny/internal/destination"
@@ -19,7 +20,7 @@ const page = "https://example.com/page"
 // start returns a service with an admin (ID 1) and two users.
 func start(t *testing.T) (s *Service, admin, ali, sara users.User) {
 	t.Helper()
-	s = NewService(dbtest.Pool(t), "links.example.com")
+	s = NewService(dbtest.Pool(t), "links.example.com", time.UTC)
 	add := func(name, role string) users.User {
 		u := users.User{Name: name, Role: role}
 		if err := s.pool.QueryRow(t.Context(), "INSERT INTO users (email, name, role) VALUES ($1, $2, $3) RETURNING id",
@@ -178,5 +179,27 @@ func TestCreateForARemovedOwner(t *testing.T) {
 	s, _, _, _ := start(t)
 	if _, err := s.Create(t.Context(), users.User{ID: 99}, Input{Destination: page}); !errors.Is(err, users.ErrNotFound) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	now := time.Date(2027, 1, 3, 18, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	for _, tc := range []struct {
+		name string
+		link Link
+		want string
+	}{
+		{"plain", Link{}, StatusActive},
+		{"expires in a minute", Link{ExpiresAt: at(time.Minute)}, StatusActive},
+		{"expires right now", Link{ExpiresAt: at(0)}, StatusExpired},
+		{"expired a minute ago", Link{ExpiresAt: at(-time.Minute)}, StatusExpired},
+		{"disabled", Link{DisabledAt: at(-time.Hour)}, StatusDisabled},
+		{"disabled and expired", Link{DisabledAt: at(-time.Hour), ExpiresAt: at(-time.Minute)}, StatusDisabled},
+		{"with a password", Link{HasPassword: true}, StatusActive},
+	} {
+		if got := tc.link.Status(now); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
 	}
 }

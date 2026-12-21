@@ -69,7 +69,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput) (string, error) {
 		return "", problems
 	}
 
-	hash, err := s.hasher.hash(ctx, in.Password)
+	hash, err := s.hasher.Hash(ctx, in.Password)
 	if err != nil {
 		return "", err
 	}

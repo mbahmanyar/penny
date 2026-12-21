@@ -16,7 +16,7 @@ func (s *Service) ChangePassword(ctx context.Context, actor User, session, curre
 		return FieldErrors{"password": problem}
 	}
 	err := s.checkPassword(ctx, actor.Email, current, from, func(checked User) error {
-		hash, err := s.hasher.hash(ctx, password)
+		hash, err := s.hasher.Hash(ctx, password)
 		if err != nil {
 			return err
 		}

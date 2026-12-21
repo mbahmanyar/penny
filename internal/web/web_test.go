@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -53,7 +54,7 @@ func newSiteOn(t *testing.T, base string, pool *pgxpool.Pool) *site {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
-	server, err := New(Options{BaseURL: baseURL, Users: service, Links: links.NewService(pool, baseURL.Hostname()),
+	server, err := New(Options{BaseURL: baseURL, Users: service, Links: links.NewService(pool, baseURL.Hostname(), time.UTC),
 		Ping: pool.Ping, Log: slog.New(slog.NewJSONHandler(logs, nil))})
 	if err != nil {
 		t.Fatal(err)

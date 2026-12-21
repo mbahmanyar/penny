@@ -146,3 +146,62 @@ func TestLinkConstraints(t *testing.T) {
 		t.Error("a user with links was deleted")
 	}
 }
+
+func TestExpiryAndPasswordArriveWithExistingLinks(t *testing.T) {
+	pool := dbtest.Empty(t)
+	files := fstest.MapFS{}
+	for _, name := range []string{"0001_foundation.up.sql", "0002_links.up.sql"} {
+		data, err := os.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	if err := db.MigrateFrom(pool, files); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"INSERT INTO users (email, name, role, password_hash) VALUES ('a@example.com', 'A', 'admin', 'x')",
+		"INSERT INTO links (user_id, slug, destination, tags) VALUES (1, 'old', 'https://example.com', '{spring}')",
+	} {
+		if _, err := pool.Exec(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Migrate(pool); err != nil {
+		t.Fatal(err)
+	}
+	var unchanged bool
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) = 1 AND bool_and(slug = 'old' AND destination = 'https://example.com'
+		AND tags = '{spring}' AND expires_at IS NULL AND fallback_url = '' AND password_hash IS NULL) FROM links`).Scan(&unchanged); err != nil || !unchanged {
+		t.Errorf("the existing link changed or got values, %v", err)
+	}
+}
+
+func TestExpiryAndPasswordConstraints(t *testing.T) {
+	pool := dbtest.Pool(t)
+	if _, err := pool.Exec(t.Context(), "INSERT INTO users (email, name, role) VALUES ('a@example.com', 'A', 'user')"); err != nil {
+		t.Fatal(err)
+	}
+	insert := "INSERT INTO links (user_id, slug, destination, expires_at, fallback_url) VALUES (1, $1, 'https://example.com', $2, $3)"
+	whole := time.Date(2027, 1, 3, 17, 0, 0, 0, time.UTC)
+	for name, args := range map[string][]any{
+		"whole minute":              {"a1a", whole, ""},
+		"fallback of 2,048":         {"a2a", nil, strings.Repeat("a", 2048)},
+		"no expiry and no fallback": {"a3a", nil, ""},
+	} {
+		if _, err := pool.Exec(t.Context(), insert, args...); err != nil {
+			t.Errorf("%s was refused: %v", name, err)
+		}
+	}
+	for name, args := range map[string][]any{
+		"expiry with seconds":    {"b1b", whole.Add(time.Second), ""},
+		"expiry with a fraction": {"b2b", whole.Add(time.Millisecond), ""},
+		"fallback of 2,049":      {"b3b", nil, strings.Repeat("a", 2049)},
+		"no fallback at all":     {"b4b", nil, nil},
+	} {
+		if _, err := pool.Exec(t.Context(), insert, args...); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
