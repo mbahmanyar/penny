@@ -56,7 +56,7 @@ The two forms that create a link show it directly in their response, because it 
 | Not signed in | 303 to `/login`, with `next` for GET requests |
 | Signed in but not an admin, unknown user, unknown page | 404, with the same page |
 | Set-password link used, replaced, expired or unknown | 404, with "ask your admin for a new link" |
-| Last active admin, or removing oneself | 409, with the reason |
+| Last active admin, removing oneself, or a link for a deactivated account | 409, with the reason |
 | Cross-origin change | 403 |
 | No admin yet | 303 to `/setup` |
 

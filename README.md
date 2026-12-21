@@ -2,7 +2,7 @@
 
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
-Penny is being built step by step. So far you can install it and create the first admin account. See
+Penny is being built step by step. So far it has accounts: first-run setup, login, users and roles. Short links come next. See
 [docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
@@ -34,7 +34,22 @@ You need Docker with Compose.
 
 The token changes each time Penny starts, and stops working once an admin exists.
 
+To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the supplied HTTPS proxy, a server that
+already has one (such as Dokploy) and CDNs.
+
 If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
+
+## Everyday use
+
+- **Add someone**: on the Users page, add the person and send them the link that Penny shows. They choose their own password with it.
+- **Forgotten password**: an admin creates a new link on the person's page.
+- **No admin can log in**: run this on the server, and open the link that it prints.
+
+  ```sh
+  docker compose exec app penny admin reset-password name@example.com
+  ```
+
+- **Your brand**: set a colour and a logo in `.env`. See `.env.example`.
 
 ## Development
 

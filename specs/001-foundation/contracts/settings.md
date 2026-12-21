@@ -23,6 +23,7 @@ one message, without printing values that may be secret.
 | `POSTGRES_PASSWORD` | Yes | Letters and digits only, because it becomes part of a URL |
 | `PUBLISH_ADDR` | No | Where the app is reachable on the server; default `127.0.0.1:8080` |
 | `NETWORK_RANGE` | No | Address range of Penny's own Docker network, in case the default is taken |
+| `BRAND_DIR` | No | Folder that the app sees as `/brand`; default `./brand`. Dokploy empties the repository folder, so it needs another one |
 | `COMPOSE_PROFILES` | No | `caddy` turns on the supplied HTTPS proxy; leave empty when the server has its own |
 
 ## Address rules

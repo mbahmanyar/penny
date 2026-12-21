@@ -107,15 +107,15 @@
 
 ### Tests
 
-- [ ] T039 [P] [US2] Test limits in `internal/users/limiter_test.go` with a controllable clock: 5 per email and address, 20 per address, a sliding 15 minutes, 50 parallel guesses with at most 5 checked, IPv6 counted by /64, the owner still able to sign in from another address, success clears the pair but not the address, and one report per key per 15 minutes
-- [ ] T040 [P] [US2] Test sign-in in `internal/users/signin_test.go`: the same error for a wrong password, unknown email and deactivated account, one hash calculated in each case, and the right audit entries, with no address or typed email in `login_limit_reached`
-- [ ] T041 [P] [US2] Test the pages in `internal/web/login_test.go`: email in any letter case, 429 with `Retry-After`, `next` limited to paths starting with `/app`, and a copied cookie refused after sign-out
+- [X] T039 [P] [US2] Test limits in `internal/users/limiter_test.go` with a controllable clock: 5 per email and address, 20 per address, a sliding 15 minutes, 50 parallel guesses with at most 5 checked, IPv6 counted by /64, the owner still able to sign in from another address, success clears the pair but not the address, and one report per key per 15 minutes
+- [X] T040 [P] [US2] Test sign-in in `internal/users/signin_test.go`: the same error for a wrong password, unknown email and deactivated account, one hash calculated in each case, and the right audit entries, with no address or typed email in `login_limit_reached`
+- [X] T041 [P] [US2] Test the pages in `internal/web/login_test.go`: email in any letter case, 429 with `Retry-After`, `next` limited to paths starting with `/app`, and a copied cookie refused after sign-out
 
 ### Implementation
 
-- [ ] T042 [US2] Implement the in-memory limiter, which reserves an attempt before the password check, in `internal/users/limiter.go` (FR-024)
-- [ ] T043 [US2] Implement signing in with limits and audit entries in `internal/users/signin.go` (FR-023, FR-032, FR-049; needs T042)
-- [ ] T044 [US2] Implement `/login` and `/logout` in `internal/web/login.go` and `internal/web/templates/login.html`, including "ask your admin" for forgotten passwords. Create `internal/web/clientip.go`, which returns only the connection address until T066 (needs T043)
+- [X] T042 [US2] Implement the in-memory limiter, which reserves an attempt before the password check, in `internal/users/limiter.go` (FR-024)
+- [X] T043 [US2] Implement signing in with limits and audit entries in `internal/users/signin.go` (FR-023, FR-032, FR-049; needs T042)
+- [X] T044 [US2] Implement `/login` and `/logout` in `internal/web/login.go` and `internal/web/templates/login.html`, including "ask your admin" for forgotten passwords. Create `internal/web/clientip.go`, which returns only the connection address until T066 (needs T043)
 
 **Checkpoint**: Stories 1 and 2 work: one admin can use Penny safely.
 
@@ -129,18 +129,18 @@
 
 ### Tests
 
-- [ ] T045 [P] [US3] Test set-password links in `internal/users/passwordlink_test.go`: used once even in parallel, expired after 72 hours, replaced by a newer one, not used up by a refused password, other sessions ended, refused for a deactivated account but allowed for one not yet set up, and the old password valid until a new one is saved
-- [ ] T046 [P] [US3] Test adding, listing and editing users in `internal/users/manage_test.go`: `ErrNotFound` for a non-admin on every action, duplicate email in any letter case, and an email change that keeps the password and sessions and is audited
-- [ ] T047 [P] [US3] Test the pages in `internal/web/users_test.go` and `internal/web/setpassword_test.go`: opening a link does not use it up, 404 for non-admins on every route, and the token never appears in the log
+- [X] T045 [P] [US3] Test set-password links in `internal/users/passwordlink_test.go`: used once even in parallel, expired after 72 hours, replaced by a newer one, not used up by a refused password, other sessions ended, refused for a deactivated account but allowed for one not yet set up, and the old password valid until a new one is saved
+- [X] T046 [P] [US3] Test adding, listing and editing users in `internal/users/manage_test.go`: `ErrNotFound` for a non-admin on every action, duplicate email in any letter case, and an email change that keeps the password and sessions and is audited
+- [X] T047 [P] [US3] Test the pages in `internal/web/users_test.go` and `internal/web/setpassword_test.go`: opening a link does not use it up, 404 for non-admins on every route, and the token never appears in the log
 
 ### Implementation
 
-- [ ] T048 [US3] Add queries for set-password links and user management in `internal/db/queries/password_tokens.sql` and `internal/db/queries/users.sql`, and generate again
-- [ ] T049 [US3] Implement creating and using links in `internal/users/passwordlink.go` (FR-015, FR-016, FR-026; needs T048)
-- [ ] T050 [US3] Implement listing, adding and editing name and email in `internal/users/manage.go` (FR-012, FR-013, FR-020; needs T049)
-- [ ] T051 [US3] Implement `/set-password/{token}` in `internal/web/setpassword.go` and `internal/web/templates/setpassword.html` (needs T049)
-- [ ] T052 [US3] Implement the list, add, edit and new-link pages in `internal/web/users.go`, `internal/web/templates/users.html`, `internal/web/templates/user_form.html` and `internal/web/templates/user_link.html` (needs T050)
-- [ ] T053 [P] [US3] Add the copy button in `internal/web/static/copy.js`; without the script, the link stays selectable
+- [X] T048 [US3] Add queries for set-password links and user management in `internal/db/queries/password_tokens.sql` and `internal/db/queries/users.sql`, and generate again
+- [X] T049 [US3] Implement creating and using links in `internal/users/passwordlink.go` (FR-015, FR-016, FR-026; needs T048)
+- [X] T050 [US3] Implement listing, adding and editing name and email in `internal/users/manage.go` (FR-012, FR-013, FR-020; needs T049)
+- [X] T051 [US3] Implement `/set-password/{token}` in `internal/web/setpassword.go` and `internal/web/templates/setpassword.html` (needs T049)
+- [X] T052 [US3] Implement the list, add, edit and new-link pages in `internal/web/users.go`, `internal/web/templates/users.html`, `internal/web/templates/user_form.html` and `internal/web/templates/user_link.html` (needs T050)
+- [X] T053 [P] [US3] Add the copy button in `internal/web/static/copy.js`; without the script, the link stays selectable
 
 **Checkpoint**: A team can use Penny.
 
@@ -154,13 +154,13 @@
 
 ### Tests
 
-- [ ] T054 [P] [US4] Test access changes in `internal/users/access_test.go`: the last active admin is protected from demotion, deactivation and removal; two simultaneous demotions leave one admin; an admin without a password does not count; nobody removes themselves; sessions and links end; the email can be reused; audit entries remain; a refused role change also leaves name and email unchanged
-- [ ] T055 [P] [US4] Test the pages in `internal/web/access_test.go`: the next request after deactivation leads to sign-in, a role change applies on the next request, 409 with the reason, and 404 for a user who was just removed
+- [X] T054 [P] [US4] Test access changes in `internal/users/access_test.go`: the last active admin is protected from demotion, deactivation and removal; two simultaneous demotions leave one admin; an admin without a password does not count; nobody removes themselves; sessions and links end; the email can be reused; audit entries remain; a refused role change also leaves name and email unchanged
+- [X] T055 [P] [US4] Test the pages in `internal/web/access_test.go`: the next request after deactivation leads to sign-in, a role change applies on the next request, 409 with the reason, and 404 for a user who was just removed
 
 ### Implementation
 
-- [ ] T056 [US4] Implement role changes, deactivation, reactivation and removal under the advisory lock in `internal/users/access.go`, with their queries in `internal/db/queries/users.sql` (FR-017 to FR-019)
-- [ ] T057 [US4] Add the role to the edit form, saving name, email and role in one transaction in `internal/users/manage.go`, and the deactivate, reactivate and remove actions with a confirmation page, in `internal/web/access.go`, `internal/web/users.go` and `internal/web/templates/user_remove.html` (needs T056)
+- [X] T056 [US4] Implement role changes, deactivation, reactivation and removal under the advisory lock in `internal/users/access.go`, with their queries in `internal/db/queries/users.sql` (FR-017 to FR-019)
+- [X] T057 [US4] Add the role to the edit form, saving name, email and role in one transaction in `internal/users/manage.go`, and the deactivate, reactivate and remove actions with a confirmation page, in `internal/web/access.go`, `internal/web/users.go` and `internal/web/templates/user_remove.html` (needs T056)
 
 **Checkpoint**: The whole life of an account is covered.
 
@@ -172,9 +172,9 @@
 
 **Independent Test**: Sign in on two browsers, change the password in one, and see the other signed out.
 
-- [ ] T058 [P] [US5] Test in `internal/users/account_test.go` and `internal/web/settings_test.go`: a wrong current password changes nothing and counts towards the sign-in limits (429 when reached), a change ends only the other sessions, and "Log out everywhere" ends all
-- [ ] T059 [US5] Implement both actions in `internal/users/account.go`, using the limiter from T042 for the current password (FR-026, FR-027)
-- [ ] T060 [US5] Implement `/app/settings` and its two forms in `internal/web/settings.go` and `internal/web/templates/settings.html` (needs T059)
+- [X] T058 [P] [US5] Test in `internal/users/account_test.go` and `internal/web/settings_test.go`: a wrong current password changes nothing and counts towards the sign-in limits (429 when reached), a change ends only the other sessions, and "Log out everywhere" ends all
+- [X] T059 [US5] Implement both actions in `internal/users/account.go`, using the limiter from T042 for the current password (FR-026, FR-027)
+- [X] T060 [US5] Implement `/app/settings` and its two forms in `internal/web/settings.go` and `internal/web/templates/settings.html` (needs T059)
 
 **Checkpoint**: Story 5 works alone.
 
@@ -186,8 +186,8 @@
 
 **Independent Test**: Run the command for an account, open the printed link and set a password.
 
-- [ ] T061 [P] [US6] Test the command in `cmd/penny/main_test.go`: output and exit codes from `contracts/cli.md`, and an audit entry with source `cli`
-- [ ] T062 [US6] Implement `penny admin reset-password <email>` in `cmd/penny/admin.go`, using the link code from T049 (FR-021)
+- [X] T061 [P] [US6] Test the command in `cmd/penny/main_test.go`: output and exit codes from `contracts/cli.md`, and an audit entry with source `cli`
+- [X] T062 [US6] Implement `penny admin reset-password <email>` in `cmd/penny/admin.go`, using the link code from T049 (FR-021)
 
 **Checkpoint**: Story 6 works with `docker compose exec`.
 
@@ -199,12 +199,12 @@
 
 **Independent Test**: Send the same header from a trusted and an untrusted address, and compare which one the limit counts.
 
-- [ ] T063 [P] [US7] Test in `internal/web/clientip_test.go`: forged header from an untrusted address, single value, list read from right to left, all trusted, invalid and repeated values, IPv6, a forged header having no effect on sign-in limits, and one warning per start, without an address, for a forwarding header that is not used
-- [ ] T064 [P] [US7] Test every row of "Address rules" in `contracts/settings.md` in `internal/config/proxy_test.go`
-- [ ] T065 [US7] Implement `PROXY_PROVIDER`, `CLIENT_IP_HEADER` and `TRUSTED_PROXIES` in `internal/config/proxy.go`, and add them to `.env.example` with the "Common setups" from `contracts/settings.md` as commented examples (FR-035, FR-038)
-- [ ] T066 [US7] Read the trusted header and warn about unused ones in `internal/web/clientip.go` (FR-036, FR-037, FR-050; needs T065)
-- [ ] T067 [US7] Add the optional `caddy` profile to `compose.yaml` (off by default, the only service that publishes ports 80 and 443) and a `Caddyfile` without access logs or request error logs. Check sign-in with Caddy on, and with Caddy off behind a separate Traefik container on a shared network (FR-007; needs T066)
-- [ ] T068 [US7] Write `docs/deployment.md`: CDN alone, local proxy alone, both together, a server that already has a proxy (with Dokploy steps checked against its current documentation, including how to find the range for `TRUSTED_PROXIES`), passing on the original host, the CDN settings to check, and that HTTPS to the server needs a local proxy (FR-039)
+- [X] T063 [P] [US7] Test in `internal/web/clientip_test.go`: forged header from an untrusted address, single value, list read from right to left, all trusted, invalid and repeated values, IPv6, a forged header having no effect on sign-in limits, and one warning per start, without an address, for a forwarding header that is not used
+- [X] T064 [P] [US7] Test every row of "Address rules" in `contracts/settings.md` in `internal/config/proxy_test.go`
+- [X] T065 [US7] Implement `PROXY_PROVIDER`, `CLIENT_IP_HEADER` and `TRUSTED_PROXIES` in `internal/config/proxy.go`, and add them to `.env.example` with the "Common setups" from `contracts/settings.md` as commented examples (FR-035, FR-038)
+- [X] T066 [US7] Read the trusted header and warn about unused ones in `internal/web/clientip.go` (FR-036, FR-037, FR-050; needs T065)
+- [X] T067 [US7] Add the optional `caddy` profile to `compose.yaml` (off by default, the only service that publishes ports 80 and 443) and a `Caddyfile` without access logs or request error logs. Check sign-in with Caddy on, and with Caddy off behind a separate Traefik container on a shared network (FR-007; needs T066)
+- [X] T068 [US7] Write `docs/deployment.md`: CDN alone, local proxy alone, both together, a server that already has a proxy (with Dokploy steps checked against its current documentation, including how to find the range for `TRUSTED_PROXIES`), passing on the original host, the CDN settings to check, and that HTTPS to the server needs a local proxy (FR-039)
 
 **Checkpoint**: Safe to put on a public domain.
 
@@ -216,9 +216,9 @@
 
 **Independent Test**: Start with and without brand settings, then use every page on a phone-sized screen and with only a keyboard.
 
-- [ ] T069 [P] [US8] Test in `internal/config/brand_test.go` and `internal/web/brand_test.go`: invalid colours stop start-up, text on any colour reaches 4.5:1, an unreadable logo only logs a warning, and an SVG logo cannot run scripts
-- [ ] T070 [US8] Implement `BRAND_ACCENT_COLOR` and `BRAND_LOGO_PATH` in `internal/config/brand.go`, and add them to `.env.example` (FR-042)
-- [ ] T071 [US8] Serve the accent stylesheet and logo from `internal/web/brand.go` and use them in `internal/web/templates/layout.html` (needs T070)
+- [X] T069 [P] [US8] Test in `internal/config/brand_test.go` and `internal/web/brand_test.go`: invalid colours stop start-up, text on any colour reaches 4.5:1, an unreadable logo only logs a warning, and an SVG logo cannot run scripts
+- [X] T070 [US8] Implement `BRAND_ACCENT_COLOR` and `BRAND_LOGO_PATH` in `internal/config/config.go`, and add them to `.env.example` (FR-042)
+- [X] T071 [US8] Serve the accent stylesheet and logo from `internal/web/brand.go` and use them in `internal/web/templates/layout.html` (needs T070)
 - [ ] T072 [US8] Have the `browser-check` subagent check every page in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors, then fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (SC-009; needs T071)
 
 **Checkpoint**: All stories work.
