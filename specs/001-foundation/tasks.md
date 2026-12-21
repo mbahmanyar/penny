@@ -219,7 +219,7 @@
 - [X] T069 [P] [US8] Test in `internal/config/brand_test.go` and `internal/web/brand_test.go`: invalid colours stop start-up, text on any colour reaches 4.5:1, an unreadable logo only logs a warning, and an SVG logo cannot run scripts
 - [X] T070 [US8] Implement `BRAND_ACCENT_COLOR` and `BRAND_LOGO_PATH` in `internal/config/config.go`, and add them to `.env.example` (FR-042)
 - [X] T071 [US8] Serve the accent stylesheet and logo from `internal/web/brand.go` and use them in `internal/web/templates/layout.html` (needs T070)
-- [ ] T072 [US8] Have the `browser-check` subagent check every page in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors, then fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (SC-009; needs T071)
+- [X] T072 [US8] Have the `browser-check` subagent check every page in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors, then fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (SC-009; needs T071)
 
 **Checkpoint**: All stories work.
 
@@ -227,9 +227,9 @@
 
 ## Phase 11: Final checks
 
-- [ ] T073 Run lint, all tests with the race detector, `sqlc diff`, gitleaks and both image builds in containers, using the same versions as `.github/workflows/ci.yml`
-- [ ] T074 Follow every step of `specs/001-foundation/quickstart.md` from a fresh clone, including the search for leaks in the logs and a database dump (SC-001 to SC-008)
-- [ ] T075 Compare the result with FR-001 to FR-050 in `specs/001-foundation/spec.md` and fix any gap
+- [X] T073 Run lint, all tests with the race detector, `sqlc diff`, gitleaks and both image builds in containers, using the same versions as `.github/workflows/ci.yml`
+- [X] T074 Follow every step of `specs/001-foundation/quickstart.md` from a fresh clone, including the search for leaks in the logs and a database dump (SC-001 to SC-008)
+- [X] T075 Compare the result with FR-001 to FR-050 in `specs/001-foundation/spec.md` and fix any gap
 - [ ] T076 Confirm that `.github/workflows/ci.yml` passes on GitHub. The feature is not finished, and is not merged, before this passes (SC-010)
 
 ---
