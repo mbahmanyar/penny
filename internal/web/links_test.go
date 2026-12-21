@@ -33,7 +33,7 @@ func TestCreateLinkThroughThePages(t *testing.T) {
 	wantStatus(t, "form", s.get("/app/links/new", admin), 200)
 
 	path := s.addLink(admin, url.Values{})
-	page := body(t, s.get(path+"/edit?done=created", admin))
+	page := body(t, s.get(path+"?done=created", admin))
 	short := regexp.MustCompile(`data-copy="(https://links\.example\.com/[a-z2-9]{7})"`).FindStringSubmatch(page)
 	if short == nil {
 		t.Fatal("no short address to copy")
@@ -81,7 +81,7 @@ func TestChangeLinkThroughThePages(t *testing.T) {
 	s, admin := newReadySite(t, testBase)
 	path := s.addLink(admin, url.Values{"slug": {"sale"}})
 
-	wantRedirect(t, "edit", s.post(path, url.Values{"destination": {"https://example.com/new"}, "slug": {"other"}, "tags": {"a"}}, admin), path+"/edit?done=saved")
+	wantRedirect(t, "edit", s.post(path, url.Values{"destination": {"https://example.com/new"}, "slug": {"other"}, "tags": {"a"}}, admin), path+"?done=saved")
 	wantRedirect(t, "after the edit", s.get("/sale"), "https://example.com/new")
 	wantStatus(t, "the ignored slug", s.get("/other"), 404)
 	res := s.post(path, url.Values{"destination": {"nope"}}, admin)
@@ -143,7 +143,7 @@ func TestOtherPeoplesLinksLookUnknown(t *testing.T) {
 	member := s.addUser(admin, "member@example.com", "user")
 	path := s.addLink(admin, url.Values{"slug": {"sale"}, "tags": {"secret-tag"}})
 
-	for _, action := range []string{"GET /edit", "GET /delete", "POST ", "POST /disable", "POST /enable", "POST /delete"} {
+	for _, action := range []string{"GET ", "GET /qr", "GET /edit", "GET /delete", "POST ", "POST /disable", "POST /enable", "POST /delete"} {
 		method, action, _ := strings.Cut(action, " ")
 		request := func(path string) *http.Response {
 			if method == http.MethodGet {
@@ -178,10 +178,11 @@ func TestAdminSeesEveryLink(t *testing.T) {
 	wantOnPage(t, "one owner", page, "/theirs", `<option value="2" selected>`)
 	wantNotOnPage(t, "one owner", page, "/mine")
 
+	wantOnPage(t, "their link", body(t, s.get(path, admin)), "belongs to Someone")
 	page = body(t, s.get(path+"/edit", admin))
-	wantOnPage(t, "their link", page, "belongs to Someone", `<option value="their-tag">`)
+	wantOnPage(t, "their link", page, `<option value="their-tag">`)
 	wantNotOnPage(t, "their link", page, "my-tag")
-	wantRedirect(t, "edit", s.post(path, url.Values{"destination": {"https://example.com/fixed"}}, admin), path+"/edit?done=saved")
+	wantRedirect(t, "edit", s.post(path, url.Values{"destination": {"https://example.com/fixed"}}, admin), path+"?done=saved")
 	wantRedirect(t, "edited", s.get("/theirs"), "https://example.com/fixed")
 	if n := s.count("SELECT count(*) FROM audit_log WHERE event = 'link_edited' AND user_id = 1 AND target = '1 theirs'"); n != 1 {
 		t.Error("the change is not in the audit log")

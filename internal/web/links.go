@@ -12,6 +12,7 @@ import (
 
 	"penny/internal/destination"
 	"penny/internal/links"
+	"penny/internal/qrcode"
 	"penny/internal/users"
 )
 
@@ -168,7 +169,7 @@ func (s *Server) createLink(c *gin.Context) {
 	case err != nil:
 		s.refused(c, err)
 	default:
-		c.Redirect(http.StatusSeeOther, editPath(link.ID)+"?done=created")
+		c.Redirect(http.StatusSeeOther, linkPath(link.ID)+"?done=created")
 	}
 }
 
@@ -219,7 +220,7 @@ func (s *Server) editLink(c *gin.Context) {
 	case err != nil:
 		s.refused(c, err)
 	default:
-		c.Redirect(http.StatusSeeOther, editPath(link.ID)+"?done=saved")
+		c.Redirect(http.StatusSeeOther, linkPath(link.ID)+"?done=saved")
 	}
 }
 
@@ -283,4 +284,33 @@ func (s *Server) pathLink(c *gin.Context) (links.Link, bool) {
 	return link, true
 }
 
-func editPath(id int64) string { return "/app/links/" + strconv.FormatInt(id, 10) + "/edit" }
+func linkPath(id int64) string { return "/app/links/" + strconv.FormatInt(id, 10) }
+
+type linkPageData struct {
+	Link    links.Link
+	Own     bool
+	Address string // where visitors arrive
+	QRText  string // what the QR code contains
+	Warning string // why the code should not be printed, or ""
+	Sizes   []int
+	Done    string
+}
+
+// showLink is the link's own page, with its QR code.
+func (s *Server) showLink(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
+	}
+	actor, _ := currentUser(c)
+	data := linkPageData{
+		Link: link, Own: link.OwnerID == actor.ID, Address: destination.Final(link.Destination, link.UTM),
+		QRText: qrcode.Content(s.baseURL, link.Slug), Warning: qrcode.PrintWarning(s.baseURL), Sizes: qrcode.Sizes,
+		Done: linkDone[c.Query("done")],
+	}
+	title := link.Title
+	if title == "" {
+		title = link.Slug
+	}
+	s.render(c, http.StatusOK, "link.html", view{Title: title, Data: data})
+}

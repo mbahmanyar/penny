@@ -72,7 +72,7 @@ func New(o Options) (*Server, error) {
 	if err := s.loadBrand(o.AccentColor, o.LogoPath); err != nil {
 		return nil, err
 	}
-	if s.pages, err = parseTemplates(s.assets, s.shortAddress); err != nil {
+	if s.pages, err = parseTemplates(s.assets, s.shortAddress, s.zone); err != nil {
 		return nil, err
 	}
 
@@ -121,6 +121,8 @@ func (s *Server) routes() {
 	app.GET("/links/new", s.newLinkForm)
 	app.POST("/links", s.createLink)
 	app.POST("/links/preview", s.previewLink)
+	app.GET("/links/:id", s.showLink)
+	app.GET("/links/:id/qr", s.linkQR)
 	app.GET("/links/:id/edit", s.editLinkForm)
 	app.POST("/links/:id", s.editLink)
 	app.POST("/links/:id/disable", s.disableLink)

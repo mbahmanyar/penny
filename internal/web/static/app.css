@@ -217,3 +217,11 @@ a.badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .short { max-width: 27rem; }
 .below { margin: var(--s4) 0 0; }
 [hidden], html:not(.js) .needs-js, .js .without-js { display: none !important; }
+
+/* Link page */
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s4); margin: 0; }
+.facts dt { color: var(--muted); font-size: var(--small); }
+.facts dd { margin: 0; min-width: 0; }
+/* The code carries its own white margin, so it reads on a dark page too. */
+img.qr { display: block; width: 16rem; max-width: 100%; height: auto; margin-bottom: var(--s4); }
+@media (max-width: 30rem) { .facts { grid-template-columns: 1fr; } .facts dd { margin-bottom: var(--s2); } }

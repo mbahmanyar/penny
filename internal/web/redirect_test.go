@@ -32,7 +32,7 @@ func (s *site) addLink(cookie *http.Cookie, values url.Values) string {
 		values.Set("destination", target)
 	}
 	res := s.post("/app/links", values, cookie)
-	path, ok := strings.CutSuffix(res.Header.Get("Location"), "/edit?done=created")
+	path, ok := strings.CutSuffix(res.Header.Get("Location"), "?done=created")
 	if res.StatusCode != http.StatusSeeOther || !ok {
 		s.t.Fatalf("create: status %d to %q", res.StatusCode, res.Header.Get("Location"))
 	}
