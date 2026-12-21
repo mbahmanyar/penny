@@ -159,6 +159,17 @@ button.link {
 .hint { color: var(--muted); }
 .problem { color: var(--danger); font-weight: 600; }
 
+fieldset { margin: 0 0 var(--s4); padding: 0; border: 0; min-width: 0; }
+legend { padding: 0; font-weight: 600; }
+fieldset > .hint { margin-bottom: var(--s3); }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 0 var(--s4); }
+.preview { margin-bottom: var(--s5); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius); }
+
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--s3); }
+.filters .field { flex: 1 1 8rem; min-width: 0; }
+.filters .grow { flex: 3 1 14rem; }
+.filters .button { margin-bottom: var(--s4); }
+
 /* Notices and badges */
 
 .notice {
@@ -190,6 +201,11 @@ th, td { padding: var(--s3); border-bottom: 1px solid var(--line); text-align: l
 th { color: var(--muted); font-size: var(--small); font-weight: 600; }
 td.long { overflow-wrap: anywhere; }
 time { white-space: nowrap; }
+.wrap { overflow-wrap: anywhere; }
+.clip { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.row-actions { display: flex; align-items: baseline; gap: 0 var(--s3); }
+a.badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s3); margin-top: var(--s4); }
 
 @media (max-width: 40rem) {
   thead { position: absolute; left: -999rem; }
@@ -200,4 +216,4 @@ time { white-space: nowrap; }
 
 .short { max-width: 27rem; }
 .below { margin: var(--s4) 0 0; }
-[hidden] { display: none !important; }
+[hidden], html:not(.js) .needs-js, .js .without-js { display: none !important; }

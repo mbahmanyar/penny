@@ -8,7 +8,7 @@
     <p class="hint">Send it to {{.Data.Account.Email}} yourself. It works once, for 72 hours.</p>
   </div>
   <div class="actions">
-    <button class="button" type="button" data-copy="link" data-status="copy-status" hidden>Copy link</button>
+    <button class="button needs-js" type="button" data-copy="{{.Data.Link}}">Copy link</button>
     <a class="button plain" href="/app/users">Back to users</a>
   </div>
   <p id="copy-status" class="below" role="status"></p>

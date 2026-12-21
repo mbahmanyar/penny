@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"penny/internal/db/dbtest"
+	"penny/internal/links"
 	"penny/internal/users"
 )
 
@@ -52,7 +53,8 @@ func newSiteOn(t *testing.T, base string, pool *pgxpool.Pool) *site {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
-	server, err := New(Options{BaseURL: baseURL, Users: service, Ping: pool.Ping, Log: slog.New(slog.NewJSONHandler(logs, nil))})
+	server, err := New(Options{BaseURL: baseURL, Users: service, Links: links.NewService(pool, baseURL.Hostname()),
+		Ping: pool.Ping, Log: slog.New(slog.NewJSONHandler(logs, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

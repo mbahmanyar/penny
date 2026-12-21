@@ -22,8 +22,8 @@ func TestMigrateTwice(t *testing.T) {
 	}
 	var tables int
 	err := pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.tables
-		WHERE table_name IN ('users', 'sessions', 'password_tokens', 'audit_log')`).Scan(&tables)
-	if err != nil || tables != 4 {
+		WHERE table_name IN ('users', 'sessions', 'password_tokens', 'audit_log', 'links')`).Scan(&tables)
+	if err != nil || tables != 5 {
 		t.Fatalf("tables = %d, err = %v", tables, err)
 	}
 }
@@ -83,5 +83,66 @@ func TestConstraints(t *testing.T) {
 	if _, err := pool.Exec(t.Context(),
 		"INSERT INTO audit_log (event, source) VALUES ('login', 'elsewhere')"); err == nil {
 		t.Error("unknown audit source was accepted")
+	}
+}
+
+func TestLinksArriveInAnExistingDatabase(t *testing.T) {
+	pool := dbtest.Empty(t)
+	first, err := os.ReadFile("migrations/0001_foundation.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MigrateFrom(pool, fstest.MapFS{"0001_foundation.up.sql": {Data: first}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(),
+		"INSERT INTO users (email, name, role, password_hash) VALUES ('a@example.com', 'A', 'admin', 'x')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(pool); err != nil {
+		t.Fatal(err)
+	}
+	var same bool
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) = 1 AND bool_and(email = 'a@example.com' AND role = 'admin'
+		AND password_hash = 'x') FROM users`).Scan(&same); err != nil || !same {
+		t.Errorf("the existing user changed, %v", err)
+	}
+}
+
+func TestLinkConstraints(t *testing.T) {
+	pool := dbtest.Pool(t)
+	exec := func(query string, args ...any) error {
+		_, err := pool.Exec(t.Context(), query, args...)
+		return err
+	}
+	insert := "INSERT INTO links (user_id, slug, destination, title, tags) VALUES ($1, $2, $3, $4, $5)"
+	const to = "https://example.com"
+	for _, err := range []error{
+		exec("INSERT INTO users (email, name, role) VALUES ('a@example.com', 'A', 'user')"),
+		exec(insert, 1, "taken", to, "", []string{}),
+		exec("UPDATE links SET deleted_at = now()"),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, args := range map[string][]any{
+		"slug of a deleted link": {1, "taken", to, "", []string{}},
+		"uppercase slug":         {1, "Free", to, "", []string{}},
+		"short slug":             {1, "ab", to, "", []string{}},
+		"long slug":              {1, strings.Repeat("a", 51), to, "", []string{}},
+		"slug with a slash":      {1, "a/bc", to, "", []string{}},
+		"empty destination":      {1, "free", "", "", []string{}},
+		"long destination":       {1, "free", strings.Repeat("a", 2049), "", []string{}},
+		"long title":             {1, "free", to, strings.Repeat("a", 201), []string{}},
+		"11 tags":                {1, "free", to, "", strings.Split("a b c d e f g h i j k", " ")},
+		"unknown owner":          {99, "free", to, "", []string{}},
+	} {
+		if err := exec(insert, args...); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if err := exec("DELETE FROM users"); err == nil {
+		t.Error("a user with links was deleted")
 	}
 }

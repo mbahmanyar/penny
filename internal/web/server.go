@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"penny/internal/config"
+	"penny/internal/links"
 	"penny/internal/users"
 )
 
@@ -20,9 +21,12 @@ import (
 type Options struct {
 	BaseURL *url.URL
 	Users   *users.Service
-	Ping    func(context.Context) error
-	Log     *slog.Logger
-	Proxy   config.Proxy
+	Links   *links.Service
+	// RootRedirect is where the bare domain leads. Empty means the dashboard.
+	RootRedirect string
+	Ping         func(context.Context) error
+	Log          *slog.Logger
+	Proxy        config.Proxy
 	// AccentColor and LogoPath fit Penny to a brand. Both may be empty.
 	AccentColor, LogoPath string
 }
@@ -33,6 +37,8 @@ type Server struct {
 	baseURL     *url.URL
 	https       bool
 	users       *users.Service
+	links       *links.Service
+	root        string
 	ping        func(context.Context) error
 	log         *slog.Logger
 	crossOrigin *http.CrossOriginProtection
@@ -46,7 +52,7 @@ type Server struct {
 func New(o Options) (*Server, error) {
 	s := &Server{
 		baseURL: o.BaseURL, https: o.BaseURL.Scheme == "https",
-		users: o.Users, ping: o.Ping, log: o.Log, proxy: o.Proxy,
+		users: o.Users, links: o.Links, root: o.RootRedirect, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	if err := s.crossOrigin.AddTrustedOrigin(o.BaseURL.String()); err != nil {
@@ -59,7 +65,7 @@ func New(o Options) (*Server, error) {
 	if err := s.loadBrand(o.AccentColor, o.LogoPath); err != nil {
 		return nil, err
 	}
-	if s.pages, err = parseTemplates(s.assets); err != nil {
+	if s.pages, err = parseTemplates(s.assets, s.shortAddress); err != nil {
 		return nil, err
 	}
 
@@ -78,14 +84,22 @@ func New(o Options) (*Server, error) {
 	return s, nil
 }
 
+const (
+	slugPath   = "/:slug"
+	staticPath = "/static/*file"
+)
+
 func (s *Server) routes() {
 	e := s.engine
 	e.Use(s.logRequests, s.secureHeaders, s.checkHost, s.warnAboutProxy, s.checkOrigin, s.readForm, s.redirectToSetup)
-	e.NoRoute(s.notFound)
+	e.NoRoute(s.unknownPage)
 
 	e.GET(healthPath, s.health)
-	e.GET("/static/*file", s.static)
-	e.GET("/", func(c *gin.Context) { c.Redirect(http.StatusFound, "/app") })
+	e.GET(staticPath, s.static)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		e.Handle(method, slugPath, s.followLink)
+		e.Handle(method, "/", s.bareDomain)
+	}
 	e.GET("/setup", s.setupForm)
 	e.POST("/setup", s.setup)
 
@@ -96,7 +110,17 @@ func (s *Server) routes() {
 	e.POST("/set-password/:token", s.setPassword)
 
 	app := e.Group("/app", s.requireUser)
-	app.GET("", s.home)
+	app.GET("", s.listLinks)
+	app.GET("/links/new", s.newLinkForm)
+	app.POST("/links", s.createLink)
+	app.POST("/links/preview", s.previewLink)
+	app.GET("/links/:id/edit", s.editLinkForm)
+	app.POST("/links/:id", s.editLink)
+	app.POST("/links/:id/disable", s.disableLink)
+	app.POST("/links/:id/enable", s.enableLink)
+	app.GET("/links/:id/delete", s.deleteLinkForm)
+	app.POST("/links/:id/delete", s.deleteLink)
+
 	app.GET("/settings", s.settings)
 	app.POST("/settings/password", s.changePassword)
 	app.POST("/settings/logout-everywhere", s.logOutEverywhere)

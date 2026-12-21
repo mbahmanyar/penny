@@ -16,6 +16,7 @@ import (
 
 	"penny/internal/config"
 	"penny/internal/db"
+	"penny/internal/links"
 	"penny/internal/users"
 	"penny/internal/web"
 )
@@ -77,7 +78,8 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 		return err
 	}
 	handler, err := web.New(web.Options{
-		BaseURL: cfg.BaseURL, Users: service, Ping: pool.Ping, Log: logger,
+		BaseURL: cfg.BaseURL, Users: service, Links: links.NewService(pool, cfg.BaseURL.Hostname()),
+		RootRedirect: cfg.RootRedirect, Ping: pool.Ping, Log: logger,
 		Proxy: cfg.Proxy, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
 	})
 	if err != nil {

@@ -1,0 +1,80 @@
+{{define "content"}}
+{{- $id := .Data.Link.ID}}
+<div class="head">
+  <h1>{{.Title}}</h1>
+  {{- if $id}}
+  {{template "link-status" .Data.Link}}
+  {{- end}}
+</div>
+{{- if .Data.Done}}
+<p class="notice good" role="status">{{.Data.Done}}</p>
+{{- end}}
+{{- if $id}}
+<section class="card">
+  <div class="field">
+    <label for="short">Short address</label>
+    <input id="short" type="text" value="{{short .Data.Link.Slug}}" readonly aria-describedby="short-note">
+    <p class="hint" id="short-note">This address cannot be changed.{{if not .Data.Own}} The link belongs to {{.Data.Link.OwnerName}}.{{end}}</p>
+  </div>
+  <div class="actions">
+    <button class="button needs-js" type="button" data-copy="{{short .Data.Link.Slug}}">Copy address</button>
+    <a class="button plain" href="/app">Back to links</a>
+  </div>
+  <p id="copy-status" class="below" role="status"></p>
+</section>
+{{- end}}
+<section class="card">
+  {{template "problems" .Data}}
+  <form id="link-form" method="post" action="/app/links{{if $id}}/{{$id}}{{end}}">
+    {{template "field" (.Data.Field "destination" "Destination" "text" "off" "The full address that the link leads to, starting with https://.")}}
+    {{- if not $id}}
+    {{template "field" (.Data.Optional "slug" "Short address (optional)" "The part after the domain: 3 to 50 letters, digits, - or _. Leave it empty for a random one. It cannot be changed later.")}}
+    {{- end}}
+    {{template "field" (.Data.Optional "title" "Title (optional)" "Only for you, to find the link again.")}}
+    {{template "field" (.Data.Suggest "tags" "Tags (optional)" "Up to 10, separated by commas." "tag-list")}}
+    <datalist id="tag-list">
+      {{- range .Data.Tags}}
+      <option value="{{.}}"></option>
+      {{- end}}
+    </datalist>
+    <fieldset>
+      <legend>Campaign labels (UTM, optional)</legend>
+      <p class="hint">They are added to the destination, so that the website's analytics can tell where visitors came from.</p>
+      <div class="columns">
+        {{template "field" (.Data.Optional "utm_source" "Source" "For example newsletter")}}
+        {{template "field" (.Data.Optional "utm_medium" "Medium" "For example email")}}
+        {{template "field" (.Data.Optional "utm_campaign" "Campaign" "For example spring-sale")}}
+        {{template "field" (.Data.Optional "utm_term" "Term" "")}}
+        {{template "field" (.Data.Optional "utm_content" "Content" "")}}
+      </div>
+    </fieldset>
+    <h2 id="preview-title">Visitors will arrive at</h2>
+    <div class="preview" role="status" aria-labelledby="preview-title" hx-post="/app/links/preview" hx-include="#link-form"
+      hx-trigger="input delay:300ms from:#link-form" hx-sync="this:replace">{{template "preview" .Data.Preview}}</div>
+    <div class="actions">
+      <button class="button" type="submit">{{if $id}}Save changes{{else}}Create link{{end}}</button>
+      <a class="button plain" href="/app">Cancel</a>
+    </div>
+  </form>
+</section>
+{{- with .Data.Link}}{{if .ID}}
+<section class="card">
+  <h2>Stop this link</h2>
+  <p>
+    {{- if .Disabled}}Visitors see that this link is no longer available. You can enable it again at any time.
+    {{- else}}Disabling can be undone. Deleting cannot, and the short address can never be used again.{{end -}}
+  </p>
+  <div class="actions">
+    <form method="post" action="/app/links/{{.ID}}/{{if .Disabled}}enable{{else}}disable{{end}}">
+      <input type="hidden" name="back" value="/app/links/{{.ID}}/edit">
+      <button class="button plain" type="submit">{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
+    </form>
+    <a class="button danger" href="/app/links/{{.ID}}/delete">Delete</a>
+  </div>
+</section>
+{{- end}}{{end}}
+{{end}}
+
+{{define "preview"}}
+{{- if .Address}}<span class="wrap">{{.Address}}</span>{{else}}<span class="muted">{{.Hint}}</span>{{end}}
+{{- end}}

@@ -240,8 +240,8 @@ Pages are rendered on the server. There is no separate frontend app and no JavaS
 | Part | Choice |
 | --- | --- |
 | Pages | Go `html/template` with shared layouts and partials |
-| Interactivity | htmx for search, filters, enable/disable and inline form errors |
-| Small extras | Plain JavaScript for the copy button and UTM preview |
+| Interactivity | htmx for search, filters, enable/disable, inline form errors and the UTM preview, which the server works out with the same code as the redirect |
+| Small extras | Plain JavaScript for the copy button and tag suggestions |
 | Styling | One hand-written CSS file with variables for colour, type and spacing; light and dark follow the system setting |
 | Clicks over time | uPlot |
 | Other breakdowns | HTML and CSS bars |

@@ -1,7 +1,9 @@
 {{define "field"}}
 <div class="field">
   <label for="{{.Name}}">{{.Label}}</label>
-  <input id="{{.Name}}" name="{{.Name}}" type="{{.Type}}" value="{{.Value}}" autocomplete="{{.Autocomplete}}" required
+  <input id="{{.Name}}" name="{{.Name}}" type="{{.Type}}" value="{{.Value}}" autocomplete="{{.Autocomplete}}"
+    {{- if not .Optional}} required{{end}}
+    {{- with .List}} list="{{.}}"{{end}}
     {{- if .Problem}} aria-invalid="true" autofocus{{end}}
     {{- if or .Problem .Hint}} aria-describedby="{{.Name}}-note"{{end}}>
   {{- if .Problem}}
@@ -19,6 +21,12 @@
 <p class="notice bad" role="alert">Please correct the marked fields.</p>
 {{- end}}
 {{end}}
+
+{{define "brand"}}{{with logo}}<img src="{{asset .}}" alt="Penny">{{else}}Penny{{end}}{{end}}
+
+{{define "link-status"}}
+{{- if .Disabled}}<span class="badge">Disabled</span>{{else}}<span class="badge good">Active</span>{{end}}
+{{- end}}
 
 {{define "status"}}
 {{- if eq .Status "active"}}<span class="badge good">Active</span>

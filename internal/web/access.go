@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"penny/internal/users"
 )
 
 func (s *Server) deactivateUser(c *gin.Context) {
@@ -21,9 +23,20 @@ func (s *Server) reactivateUser(c *gin.Context) {
 }
 
 func (s *Server) removeUserForm(c *gin.Context) {
-	if u, ok := s.pathUser(c); ok {
-		s.render(c, http.StatusOK, "user_remove.html", view{Title: "Remove user", Narrow: true, Data: u})
+	u, ok := s.pathUser(c)
+	if !ok {
+		return
 	}
+	actor, _ := currentUser(c)
+	n, err := s.links.CountOwned(c.Request.Context(), actor, u.ID)
+	if err != nil {
+		s.refused(c, err)
+		return
+	}
+	s.render(c, http.StatusOK, "user_remove.html", view{Title: "Remove user", Narrow: true, Data: struct {
+		Account users.User
+		Links   int
+	}{u, n}})
 }
 
 func (s *Server) removeUser(c *gin.Context) {
