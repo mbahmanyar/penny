@@ -1,50 +1,102 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Penny Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Simplest Design Wins
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+- When two designs meet the requirement, the one with fewer parts MUST be chosen.
+- Work listed under "Non-goals" or "Later" in `docs/prd.md` MUST NOT be built, or prepared for with
+  unused abstractions, until the PRD is changed.
+- A new third-party dependency MUST be justified in the feature's `plan.md`. The Go standard library
+  is the default.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+Rationale: Penny is a personal project with one maintainer. Every extra part is upkeep.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. One Binary, One Database
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+- The dashboard, redirects, REST API and MCP server MUST ship in a single Go binary with embedded
+  assets.
+- Postgres MUST be the only required service. The app MUST start and serve redirects without
+  optional parts such as the GeoLite2 database or Google sign-in.
+- Every feature MUST run from a fresh clone with a filled-in `.env` and `docker compose up`.
+  Schema changes MUST be migrations that run at startup.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Rationale: deployment has to stay easy enough to repeat on a new server in minutes.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. One Service Layer
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- Validation and permission checks MUST live in the service layer. The dashboard and REST API are
+  thin adapters over it, and MCP MUST go through the REST API.
+- Users MUST reach only their own links; admins reach all links through the dashboard. API keys
+  MUST reach only their owner's links, even when the owner is an admin.
+- Reading another user's link without permission MUST look the same as a link that does not exist.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Rationale: a rule written once cannot be forgotten in one of three interfaces.
+
+### IV. Links Always Work
+
+- A redirect MUST NOT wait for click logging, or fail because of it.
+- Every response from the redirect route, errors included, MUST send
+  `Cache-Control: private, no-store`.
+- Slugs MUST be case-insensitive, MUST NOT change, and MUST NOT be reused after deletion.
+- Removing or deactivating a user MUST NOT stop their links.
+
+Rationale: short links end up on printed QR codes, which cannot be corrected later.
+
+### V. Private and Safe to Publish
+
+- Visitor IP addresses MUST NOT be written to the database or logs. They may be used in memory for
+  rate limits, country lookup and the daily-salted visitor hash.
+- Secrets MUST come only from environment variables. Passwords, tokens and keys MUST be stored
+  hashed and MUST NOT be logged. The one-time setup token printed at first run is the only exception.
+- CDN headers MUST be trusted only from addresses in the configured trusted proxy ranges.
+- The repository MUST be safe to make public at any commit: no real domains, server addresses,
+  credentials, user data or the GeoLite2 file, in code, docs, tests or history.
+
+Rationale: the code may be published at any time, and git history cannot be reliably taken back.
+
+### VI. Core Logic Is Tested
+
+- Redirect rules, permissions, authentication and click counting MUST have automated tests,
+  delivered in the same feature as the code.
+- Tests that depend on SQL behaviour MUST run against a real Postgres, not a mock.
+- A bug fix MUST include a test that fails without the fix.
+- Other code SHOULD be tested where a failure would be hard to notice. There is no coverage target.
+
+Rationale: tests belong where a silent mistake would leak data, break links or corrupt numbers.
+
+## Technical Constraints
+
+- **Stack**: current stable Go, `net/http`, `pgx` with `sqlc`, `golang-migrate`, `log/slog`, and
+  server-rendered templates with htmx. No Node build step.
+- **Performance**: redirects MUST stay under 20 ms p95 at the server at 100 requests per second,
+  checked by the load test before v1.0.
+- **Scale**: one app instance. In-memory state such as rate limits and the click buffer is allowed;
+  the click buffer MUST be flushed on shutdown.
+- **Configuration**: environment variables only, each documented in `.env.example`. The app MUST
+  refuse to start when a required one is missing.
+- **Interface**: English only, usable by keyboard and on a phone.
+
+## Development Workflow
+
+- `docs/prd.md` defines the product. Each PRD milestone is one Spec Kit feature, built in order on
+  its own `feature/NNN-name` branch.
+- Gitflow applies: finished features merge into `dev`, then `dev` into `main`, which is what gets
+  deployed. Nothing is committed directly to `dev` or `main`.
+- Each feature goes through specify, clarify, plan, tasks and implement. The maintainer reviews
+  `spec.md` and `plan.md` before implementation starts.
+- If a feature needs to differ from the PRD, the PRD MUST be updated first.
+- A feature is done when CI passes (lint, tests, secret scan, image build), its acceptance criteria
+  are met, and it runs with `docker compose up`.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- This constitution takes precedence over specs, plans and tasks. For product scope, `docs/prd.md`
+  is the authority.
+- Every `plan.md` MUST include a constitution check. A deviation MUST be recorded there with its
+  reason and the simpler option that was rejected.
+- Amendments are made by editing this file in their own commit, approved by the maintainer.
+- Versions follow semantic versioning: MAJOR for removing or redefining a principle, MINOR for
+  adding one or materially expanding guidance, PATCH for wording.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21
