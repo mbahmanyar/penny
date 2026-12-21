@@ -59,7 +59,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 | See links and analytics | Own only | All |
 | Edit, disable, delete links | Own only | All |
 | Manage own password and API keys | Yes | Yes |
-| Create, deactivate and remove users, change roles | No | Yes |
+| Create, edit, deactivate and remove users, change roles | No | Yes |
 
 - A user who requests someone else’s link gets a 404, so the link’s existence is not revealed.
 - The admin’s dashboard has a “My links / All links” switch and an owner filter.
@@ -81,8 +81,9 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 
 1. The admin adds a user with name, email and role. The app shows a set-password link once (single use, valid 72 hours), and the admin passes it on.
 2. Forgotten password: the admin generates a new set-password link. The login page says to ask the admin.
-3. **Deactivate**: the user cannot log in and their API keys stop working, but their links keep working. Reversible.
-4. **Remove**: the user’s links, with their stats, move to the admin doing the removal and keep working. Their sessions and API keys are deleted. The confirmation page shows how many links move and how many active API keys will stop.
+3. **Edit**: the admin can correct a user’s name and email. The account, its links and its password stay the same.
+4. **Deactivate**: the user cannot log in and their API keys stop working, but their links keep working. Reversible.
+5. **Remove**: the user’s links, with their stats, move to the admin doing the removal and keep working. Their sessions and API keys are deleted. The confirmation page shows how many links move and how many active API keys will stop.
 
 **Sign-in and sessions**
 
@@ -92,7 +93,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”.
 6. Every state-changing browser request has CSRF protection.
-7. Logins, user management, API key changes and admin changes to other users’ links are written to an audit log table.
+7. Logins, reached login limits, user management, API key changes and admin changes to other users’ links are written to an audit log table. A reached limit is written once, without the IP or the email that was typed.
 
 ### B. Links
 
@@ -264,7 +265,7 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 | Table | Key columns |
 | --- | --- |
 | users | id, email (unique), name, role (admin, user), password\_hash (nullable), google\_sub (unique, nullable), deactivated\_at, created\_at |
-| sessions | token\_hash, user\_id, expires\_at, last\_seen\_at |
+| sessions | token\_hash, user\_id, expires\_at |
 | password\_tokens | token\_hash, user\_id, expires\_at, used\_at |
 | links | id, user\_id, slug (unique), destination, title, tags (text array), utm (jsonb), password\_hash, expires\_at, fallback\_url, disabled\_at, click\_count, created\_at, deleted\_at |
 | clicks | id, link\_id, ts, country, device, os, browser, referrer\_domain, is\_qr, is\_bot, visitor\_hash |
