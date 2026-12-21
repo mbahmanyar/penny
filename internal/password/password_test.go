@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const goodPassword = "kx7-vq2-zp-long"
+const goodPassword = "plain words for tests"
 
 func TestHashAndVerify(t *testing.T) {
 	h := NewHasher(4)
