@@ -73,4 +73,4 @@ Users always get only their own.
 | `click_count` matches the clicks | Same transaction. A test compares them after failures and retries |
 | No address stored or logged | Only the worker's result reaches the database; errors are logged by code |
 | Removal keeps the figures | `clicks` points to the link, whose `user_id` changes |
-| Batches and removal do not block each other | Both lock links in the order of their IDs |
+| Batches and removal do not block each other | Both first lock links in the order of their IDs; removal includes links the user held |

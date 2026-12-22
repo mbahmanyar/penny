@@ -60,7 +60,8 @@ delete confirmation), 2 CSV files
 | `golang.org/x/text` | Country names in English. Already in the build through other packages | A list of 250 names kept by hand |
 | uPlot 1.6.32 (MIT, 51 KB), a static file | Named in the PRD for clicks over time | Drawing the chart ourselves |
 
-**PRD**: one line in section F was changed first, during clarify: bots are left out of all figures, and the pages say how many.
+**PRD**: two lines were changed before any code. In section F, during clarify: bots are left out of all figures, and the pages say
+how many. Under Frontend, after analyze: the other breakdowns use SVG bars.
 
 ## Project Structure
 
@@ -95,11 +96,12 @@ internal/
 ├── db/
 │   ├── migrations/0005_clicks.up.sql
 │   ├── queries/clicks.sql       # new
-│   ├── queries/links.sql        # changed: sorting by clicks; MoveLinks locks in a fixed order
+│   ├── queries/links.sql        # changed: sorting by clicks; locking a user's links in a fixed order
 │   └── sqlc/                    # regenerated
 ├── links/
 │   ├── links.go, unlock.go      # changed: a visit also says which link to count
 │   └── list.go                  # changed: clicks and two sort orders
+├── users/access.go              # changed: removal locks links first
 └── web/
     ├── redirect.go              # changed: hands over the click
     ├── analytics.go             # new: overview, CSV files, range and filters
@@ -127,8 +129,8 @@ A visit that leads to a destination, from `GET` or a right password:
    browser name, referrer, country header (only from a trusted proxy) and the QR mark. If the hand-over is full, the click is dropped
    and counted as lost.
 3. The worker works out the stored fields at once and forgets the address and the browser name.
-4. Every 5 seconds, or as soon as 500 clicks wait, it writes them. A failed write is tried again at the next turn. At most 10,000
-   clicks wait; more are dropped, and the log says how many, at most once a minute.
+4. Every 5 seconds, or as soon as 500 clicks wait, it writes them, at most 500 at a time. A failed write is tried again 5 seconds
+   later, however many wait. At most 10,000 clicks wait; more are dropped, and the log says how many, at most once a minute.
 5. On a stop, the server finishes its requests, then the worker writes what is left, for at most 5 seconds. Both fit in the 20 seconds
    that Compose allows. The worker also writes when stopping the server reported an error.
 
@@ -151,7 +153,8 @@ Each step ends with passing tests.
   the data itself, that batch is dropped and logged as lost instead of being tried forever.
 - **A lost connection can hide that a write succeeded.** Each click has a random ID made before the write, and the total grows only by
   clicks that were really added, so trying again is safe.
-- **Batches and user removal lock many links.** Both lock them in the order of their IDs, so they cannot block each other for good.
+- **Batches and user removal lock many links.** Both first lock them in the order of their IDs, so they cannot block each
+  other for good. Removal includes links that the user held, because deleting the user changes those too.
 - **Totals that do not add up.** A page reads all its figures in one read-only transaction that sees one moment.
 - **Speed on small servers.** The queries for one page took about 0.9 seconds with 1 million made-up clicks and 2 CPUs. The quickstart
   measures the real page.

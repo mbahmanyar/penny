@@ -41,8 +41,9 @@ The main navigation gets "Analytics" after "Links".
 | `owner` | `all` or a user's ID; ignored for users who are not admins | Overview and its file | Own links |
 | `sort` | Also `clicks` (most first) and `clicks-asc` | `/app` | Newest |
 
-Unknown values of `range`, `tag`, `owner` and `sort` count as not set, as in the list. Clicks sort before the date, so links with the
-same number are newest first.
+Unknown values of `range` and `sort`, and an `owner` that is neither `all` nor a number, count as not set. A tag that no link has, or
+the ID of an unknown user, gives no clicks, as in the list. Clicks sort before the date, so links with the same number are newest
+first.
 
 **On the page**, in this order: range and filters; total clicks and unique visitors, with the note about returning visitors; clicks
 by bots that were left out, if any; clicks over time with its table; breakdowns; QR code compared with others; top links (overview only);

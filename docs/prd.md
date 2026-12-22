@@ -246,7 +246,7 @@ Pages are rendered on the server. There is no separate frontend app and no JavaS
 | Small extras | Plain JavaScript for the copy button and tag suggestions |
 | Styling | One hand-written CSS file with variables for colour, type and spacing; light and dark follow the system setting |
 | Clicks over time | uPlot |
-| Other breakdowns | HTML and CSS bars |
+| Other breakdowns | Text rows with SVG bars, because inline styles are forbidden |
 
 All scripts, styles and fonts are served by Penny itself. Nothing loads from a third party, so visitors are not exposed to one and the CSP stays strict.
 

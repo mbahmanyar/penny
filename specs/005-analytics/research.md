@@ -17,8 +17,11 @@ Versions were checked on 2026-12-22. Findings marked **Checked** were tried in s
 - **Decision**: each click gets a random 16-byte ID when it is taken in. A batch is one transaction that locks the links in the order of
   their IDs, inserts with `ON CONFLICT (id) DO NOTHING`, and raises `links.click_count` by the inserted clicks that are not bots.
 - **Rationale**: if the connection breaks during the commit, Penny cannot know whether it succeeded. Trying again is then harmless.
-- **Errors**: connection and timeout errors are tried again. If Postgres refuses the data (SQLSTATE class 22 or 23), the batch is
-  dropped and counted as lost. The log gets the error code only, because the text of an error can quote data.
+- **Errors**: if Postgres refuses the data (SQLSTATE class 22 or 23), the batch is dropped and counted as lost. Every other error is
+  tried again, deadlocks and a stopping Postgres included. A batch has at most 500 clicks, so one refused click costs at most 499
+  others. The log gets the error code only, because the text of an error can quote data.
+- **Pace**: after a success, the next batch follows at once if 500 or more wait. After any other error, the worker waits for the next
+  interval, however many wait. During a stop, it writes batch after batch and tries again after one second, until the deadline.
 - **Alternatives considered**: a numbered ID from Postgres, which cannot recognise a repeated click.
 
 ## Unique visitors
@@ -116,6 +119,10 @@ Versions were checked on 2026-12-22. Findings marked **Checked** were tried in s
 
 ## CSV
 
-- **Decision**: `encoding/csv` with a UTF-8 mark at the start, so that Excel reads non-Latin letters. Rows are sent as they are read.
+- **Decision**: `encoding/csv` with a UTF-8 mark at the start, so that Excel reads non-Latin letters. The whole file is made in
+  memory and the database connection given back before the first byte is sent.
+- **Rationale**: a slow download would otherwise hold a connection that redirects need, and an error partway would leave a file that
+  looks complete. The query for 167,000 rows took 0.22 s.
+- **Alternatives considered**: sending rows as they are read, for the two reasons above.
 - **Safe cells**: `'` is put before a cell that starts with `=`, `+`, `-` or `@`.
 - **Days** are written as `2026-12-22`, and tags are joined with a comma and a space in one cell.
