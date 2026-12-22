@@ -65,7 +65,8 @@ GROUP BY position;
 
 -- name: CountClicksByValue :many
 -- Every breakdown at once: how many clicks each country, device and so on has.
--- An unknown value is empty. For a link, the value is its slug.
+-- An unknown value is empty. For a link, the value is its slug; link_id and
+-- title are only filled in there.
 SELECT
   CASE
     WHEN GROUPING(c.country) = 0 THEN 'country'
@@ -77,6 +78,7 @@ SELECT
   END::text AS kind,
   COALESCE(c.country, c.device, c.browser, c.os, c.referrer_domain, l.slug)::text AS value,
   COALESCE(l.id, 0)::bigint AS link_id,
+  COALESCE(l.title, '')::text AS title,
   count(*) AS clicks
 FROM clicks c
 JOIN links l ON l.id = c.link_id
@@ -86,4 +88,4 @@ WHERE l.deleted_at IS NULL
   AND (@tag::text = '' OR @tag = ANY (l.tags))
   AND c.ts >= @starts_at AND c.ts < @ends_at
   AND NOT c.is_bot
-GROUP BY GROUPING SETS ((c.country), (c.device), (c.browser), (c.os), (c.referrer_domain), (l.id, l.slug));
+GROUP BY GROUPING SETS ((c.country), (c.device), (c.browser), (c.os), (c.referrer_domain), (l.id, l.slug, l.title));

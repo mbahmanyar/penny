@@ -21,6 +21,8 @@ const (
 	SortOldest    = "oldest"
 	SortTitle     = "title"
 	SortTitleDesc = "title-desc"
+	SortClicks    = "clicks" // most first
+	SortClicksAsc = "clicks-asc"
 )
 
 // Filter says which links to list. Unknown values count as not set.
@@ -42,7 +44,9 @@ func (f Filter) Clean(actor users.User) Filter {
 	if f.Status != StatusActive && f.Status != StatusDisabled && f.Status != StatusExpired {
 		f.Status = ""
 	}
-	if f.Sort != SortOldest && f.Sort != SortTitle && f.Sort != SortTitleDesc {
+	switch f.Sort {
+	case SortOldest, SortTitle, SortTitleDesc, SortClicks, SortClicksAsc:
+	default:
 		f.Sort = ""
 	}
 	f.Page = max(f.Page, 1)
@@ -60,8 +64,11 @@ func searchable(text string) string {
 	return strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(text, ""), "\x00", ""))
 }
 
-// owner is whose links the filter covers, or nil for everyone's.
-func (f Filter) owner(actor users.User) *int64 {
+// Owner is whose links the filter covers for this person, or nil for
+// everyone's. Everything that covers several links must take their owner from
+// here. The filter does not have to be clean.
+func (f Filter) Owner(actor users.User) *int64 {
+	f = f.Clean(actor)
 	switch {
 	case f.Everyone:
 		return nil
@@ -85,7 +92,7 @@ func (s *Service) List(ctx context.Context, actor users.User, f Filter) (Page, e
 	f = f.Clean(actor)
 	now := s.now()
 	total, err := s.queries.CountLinks(ctx, sqlc.CountLinksParams{
-		OwnerID: f.owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Now: now,
+		OwnerID: f.Owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Now: now,
 	})
 	if err != nil {
 		return Page{}, err
@@ -95,7 +102,7 @@ func (s *Service) List(ctx context.Context, actor users.User, f Filter) (Page, e
 	page.Filter = f
 
 	rows, err := s.queries.ListLinks(ctx, sqlc.ListLinksParams{
-		OwnerID: f.owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Now: now, Sort: f.Sort,
+		OwnerID: f.Owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Now: now, Sort: f.Sort,
 		Skip: int64(f.Page-1) * PageSize, PageSize: PageSize,
 	})
 	if err != nil {
@@ -110,7 +117,7 @@ func (s *Service) List(ctx context.Context, actor users.User, f Filter) (Page, e
 
 // Tags returns every tag on the links that the filter's owner setting covers.
 func (s *Service) Tags(ctx context.Context, actor users.User, f Filter) ([]string, error) {
-	return s.queries.ListTags(ctx, f.Clean(actor).owner(actor))
+	return s.queries.ListTags(ctx, f.Owner(actor))
 }
 
 // CountOwned returns how many links a user has, for an admin.

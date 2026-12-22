@@ -67,6 +67,8 @@ ORDER BY
   CASE WHEN @sort = 'title-desc' THEN lower(l.title) END DESC,
   CASE WHEN @sort = 'oldest' THEN l.created_at END,
   CASE WHEN @sort = 'oldest' THEN l.id END,
+  CASE WHEN @sort = 'clicks' THEN l.click_count END DESC,
+  CASE WHEN @sort = 'clicks-asc' THEN l.click_count END,
   l.created_at DESC, l.id DESC
 LIMIT @page_size::bigint OFFSET @skip::bigint;
 

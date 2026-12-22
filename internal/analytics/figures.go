@@ -15,7 +15,8 @@ import (
 	"penny/internal/users"
 )
 
-// topSize is how many entries a breakdown has before the others are added up.
+// topSize is how many entries a breakdown has before the others are added up,
+// and how many top links there are.
 const topSize = 10
 
 const (
@@ -27,7 +28,7 @@ const (
 // deviceNames are the stored devices as they are shown.
 var deviceNames = map[string]string{"desktop": "Desktop", "mobile": "Mobile", "tablet": "Tablet"}
 
-// Figures say what became of a link in a period. Clicks by bots are in none of
+// Figures say what became of a link, or of several, in a period. Clicks by bots are in none of
 // them except Bots.
 type Figures struct {
 	Period Period
@@ -43,6 +44,9 @@ type Figures struct {
 	Countries, Devices, Browsers, Systems, Sites []Entry
 	// FromQR counts the clicks from the QR code, and Others all the rest.
 	FromQR, Others int64
+	// TopLinks are the links with the most clicks, in the order of their
+	// slugs where the number is the same. The figures of one link have none.
+	TopLinks []TopLink
 }
 
 // Point is the clicks of one hour or day.
@@ -56,6 +60,14 @@ type Entry struct {
 	Name   string
 	Clicks int64
 	Share  float64 // of all clicks, from 0 to 1
+}
+
+// TopLink is one of the links with the most clicks.
+type TopLink struct {
+	ID          int64
+	Slug, Title string // the title may be empty
+	Clicks      int64
+	Share       float64 // of all clicks, from 0 to 1
 }
 
 // Service is the only way to read figures.
@@ -83,7 +95,7 @@ func (s *Service) OfLink(ctx context.Context, actor users.User, id int64, r Rang
 	if len(problems) > 0 {
 		return Figures{}, problems
 	}
-	f, err := s.read(ctx, id, period)
+	f, err := s.read(ctx, sqlc.CountClicksParams{LinkID: &id}, period)
 	if err != nil {
 		return Figures{}, err
 	}
@@ -95,11 +107,29 @@ func (s *Service) OfLink(ctx context.Context, actor users.User, id int64, r Rang
 	return f, nil
 }
 
-// read counts the clicks on a link. It does not check who is asking.
-func (s *Service) read(ctx context.Context, link int64, p Period) (Figures, error) {
+// Overview returns the figures of all links that the owner and tag of the filter
+// cover for this person, taken together, with the top links. The rest of the
+// filter does not matter. A custom range that makes no sense gives
+// users.FieldErrors, as in OfLink.
+func (s *Service) Overview(ctx context.Context, actor users.User, filter links.Filter, r Range) (Figures, error) {
+	period, problems := r.period(s.now(), s.zone)
+	if len(problems) > 0 {
+		return Figures{}, problems
+	}
+	f, err := s.read(ctx, sqlc.CountClicksParams{OwnerID: filter.Owner(actor), Tag: filter.Clean(actor).Tag}, period)
+	if err != nil {
+		return Figures{}, err
+	}
+	return f, nil
+}
+
+// read counts the clicks on one link, or on those of an owner and with a tag.
+// It does not check who is asking, and without an owner, it covers everyone's
+// links.
+func (s *Service) read(ctx context.Context, which sqlc.CountClicksParams, p Period) (Figures, error) {
 	f := Figures{Period: p}
 	// Every query gets the same links and the same time.
-	which := sqlc.CountClicksParams{LinkID: &link, StartsAt: p.Starts[0], EndsAt: p.End}
+	which.StartsAt, which.EndsAt = p.Starts[0], p.End
 	// The figures add up because the whole transaction sees one moment.
 	oneMoment := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, s.pool, oneMoment, func(tx pgx.Tx) error {
@@ -125,6 +155,9 @@ func (s *Service) read(ctx context.Context, link int64, p Period) (Figures, erro
 			return err
 		}
 		f.breakDown(values)
+		if which.LinkID == nil {
+			f.TopLinks = topLinks(values, f.Clicks)
+		}
 		return nil
 	})
 	return f, err
@@ -183,4 +216,21 @@ func largest(entries []Entry, total int64) []Entry {
 		entries[i].Share = float64(entries[i].Clicks) / float64(total)
 	}
 	return entries
+}
+
+// topLinks returns the links with the most clicks, those with the same number
+// in the order of their slugs.
+func topLinks(rows []sqlc.CountClicksByValueRow, total int64) (top []TopLink) {
+	for _, row := range rows {
+		if row.Kind == "link" {
+			top = append(top, TopLink{
+				ID: row.LinkID, Slug: row.Value, Title: row.Title,
+				Clicks: row.Clicks, Share: float64(row.Clicks) / float64(total),
+			})
+		}
+	}
+	slices.SortFunc(top, func(a, b TopLink) int {
+		return cmp.Or(cmp.Compare(b.Clicks, a.Clicks), strings.Compare(a.Slug, b.Slug))
+	})
+	return top[:min(len(top), topSize)]
 }

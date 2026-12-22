@@ -10,19 +10,7 @@
     <label for="q">Search</label>
     <input id="q" name="q" type="search" value="{{$d.Filter.Search}}" autocomplete="off">
   </div>
-  <div class="field">
-    <label for="tag">Tag</label>
-    <select id="tag" name="tag">
-      <option value="">Any</option>
-      {{- $found := false}}
-      {{- range $d.Tags}}
-      <option value="{{.}}"{{if eq . $d.Filter.Tag}}{{$found = true}} selected{{end}}>{{.}}</option>
-      {{- end}}
-      {{- if and $d.Filter.Tag (not $found)}}
-      <option value="{{$d.Filter.Tag}}" selected>{{$d.Filter.Tag}}</option>
-      {{- end}}
-    </select>
-  </div>
+  {{- template "tag-field" $d}}
   <div class="field">
     <label for="status">Status</label>
     <select id="status" name="status">
@@ -39,6 +27,8 @@
       <option value="oldest"{{if eq $d.Filter.Sort "oldest"}} selected{{end}}>Oldest</option>
       <option value="title"{{if eq $d.Filter.Sort "title"}} selected{{end}}>Title, A to Z</option>
       <option value="title-desc"{{if eq $d.Filter.Sort "title-desc"}} selected{{end}}>Title, Z to A</option>
+      <option value="clicks"{{if eq $d.Filter.Sort "clicks"}} selected{{end}}>Most clicks</option>
+      <option value="clicks-asc"{{if eq $d.Filter.Sort "clicks-asc"}} selected{{end}}>Fewest clicks</option>
     </select>
   </div>
   {{- if .User.IsAdmin}}
@@ -72,7 +62,7 @@
   {{- else}}
   <table>
     <thead>
-      <tr><th scope="col">Link</th><th scope="col">Destination</th><th scope="col">Tags</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Actions</th></tr>
+      <tr><th scope="col">Link</th><th scope="col">Destination</th><th scope="col">Tags</th><th scope="col">Status</th><th scope="col" class="count">Clicks (all time)</th><th scope="col">Created</th><th scope="col">Actions</th></tr>
     </thead>
     <tbody>
       {{- range $d.Links}}
@@ -90,6 +80,7 @@
           {{- if .Held}} <span class="badge">Off by admin</span>{{end}}
           {{- if .HasPassword}} <span class="badge off">Password</span>{{end}}
           {{- with .ExpiresAt}}<br><span class="muted small">Until {{when .}}</span>{{end}}</td>
+        <td class="count">{{.Clicks}}<span class="phone"> {{if eq .Clicks 1}}click{{else}}clicks{{end}}, all time</span></td>
         <td><time datetime="{{isoDay .CreatedAt}}">{{day .CreatedAt}}</time></td>
         <td>
           <div class="row-actions">

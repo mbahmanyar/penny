@@ -1,0 +1,15 @@
+{{define "content"}}
+{{- $d := .Data}}
+<h1>Analytics</h1>
+<section class="card">
+  <h2>Clicks</h2>
+  <form class="filters range" method="get" action="/app/analytics">
+    {{- template "range-fields" $d.Stats}}
+    {{- template "tag-field" $d}}
+    <button class="button plain" type="submit">Show</button>
+  </form>
+  {{- with $d.Stats.Figures}}
+  {{- template "figures" .}}
+  {{- end}}
+</section>
+{{end}}

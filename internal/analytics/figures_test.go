@@ -82,6 +82,14 @@ func wantSum(t *testing.T, f Figures) {
 	if overTime != f.Clicks || f.FromQR+f.Others != f.Clicks {
 		t.Errorf("%d clicks, %d over time, %d and %d by QR code or not", f.Clicks, overTime, f.FromQR, f.Others)
 	}
+	// The top links leave out those below the tenth.
+	inTop := int64(0)
+	for _, l := range f.TopLinks {
+		inTop += l.Clicks
+	}
+	if n := len(f.TopLinks); n > topSize || 0 < n && n < topSize && inTop != f.Clicks {
+		t.Errorf("%d top links have %d of %d clicks", n, inTop, f.Clicks)
+	}
 	for name, entries := range map[string][]Entry{"countries": f.Countries, "devices": f.Devices, "browsers": f.Browsers,
 		"systems": f.Systems, "sites": f.Sites} {
 		clicks, share := int64(0), 0.0
@@ -467,5 +475,222 @@ func TestFiguresTakeTheTimeOnce(t *testing.T) {
 	}
 	if f := s.figures(t, Range{}); asked != 1 || !f.Period.End.Equal(tuesday.Add(time.Hour)) {
 		t.Errorf("asked %d times, until %v", asked, f.Period.End)
+	}
+}
+
+// overview reads the figures of several links.
+func (s *Service) overview(t *testing.T, actor users.User, f links.Filter, r Range) Figures {
+	t.Helper()
+	got, err := s.Overview(t.Context(), actor, f, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSum(t, got)
+	return got
+}
+
+// top lists the top links with their clicks.
+func top(f Figures) string {
+	text := []string{}
+	for _, l := range f.TopLinks {
+		text = append(text, fmt.Sprintf("%s %d", l.Slug, l.Clicks))
+	}
+	return strings.Join(text, ", ")
+}
+
+func TestOverviewOfAllLinks(t *testing.T) {
+	s := start(t, 5, tuesday, time.UTC)
+	exec(t, s.pool, "UPDATE links SET title = 'Summer <sale>' WHERE id = 2")
+	at := tuesday.Add(-time.Hour)
+	one, two := []byte("one"), []byte("two")
+	s.add(t,
+		// The same visitor opens two links on one day, and comes back on another.
+		seen{link: 1, at: at, country: "DE", device: "mobile", qr: true, visitor: one},
+		seen{link: 2, at: at, country: "DE", device: "desktop", visitor: one},
+		seen{link: 2, at: at, country: "AT", site: "example.org", visitor: two},
+		seen{link: 2, at: at.Add(-24 * time.Hour), visitor: []byte("one, the day before")},
+		seen{link: 3, at: at, visitor: one},
+		seen{link: 4, at: at, visitor: one},
+		seen{link: 5, at: at, bot: true},
+		// Too old, and only in longer ranges.
+		seen{link: 5, at: tuesday.Add(-10 * 24 * time.Hour), visitor: two},
+	)
+	exec(t, s.pool, "UPDATE links SET disabled_at = now() WHERE id = 3")
+	exec(t, s.pool, "UPDATE links SET expires_at = '2026-01-01' WHERE id = 4")
+
+	f := s.overview(t, ali, links.Filter{}, Range{Name: Range7Days})
+	if f.Clicks != 6 || f.Visitors != 3 || f.Bots != 1 || f.FromQR != 1 || f.Others != 5 {
+		t.Errorf("figures are %+v", f)
+	}
+	if f.Period.Range != Range7Days || len(f.OverTime) != 7 {
+		t.Errorf("period is %+v with %d days", f.Period, len(f.OverTime))
+	}
+	wantText(t, "over time", timesOf(f), "12-21 00:00 +00: 1, 12-22 00:00 +00: 5")
+	wantText(t, "countries", names(f.Countries), "Unknown 3, DE 2, AT 1")
+	wantText(t, "devices", names(f.Devices), "Unknown 4, Desktop 1, Mobile 1")
+	wantText(t, "sites", names(f.Sites), "None or unknown 5, example.org 1")
+	wantText(t, "top links", top(f), "link-2 3, link-1 1, link-3 1, link-4 1")
+	if want := (TopLink{ID: 2, Slug: "link-2", Title: "Summer <sale>", Clicks: 3, Share: 0.5}); f.TopLinks[0] != want {
+		t.Errorf("the first link is %+v, want %+v", f.TopLinks[0], want)
+	}
+
+	f = s.overview(t, ali, links.Filter{}, Range{Name: "anything"})
+	if f.Period.Range != Range30Days || f.Clicks != 7 || len(f.OverTime) != 30 {
+		t.Errorf("30 days: %+v", f)
+	}
+	wantText(t, "top links of 30 days", top(f), "link-2 3, link-1 1, link-3 1, link-4 1, link-5 1")
+	// Only which links count matters, not the rest of the filter.
+	if got := s.overview(t, ali, links.Filter{Search: "nothing", Status: links.StatusDisabled, Page: 9}, Range{}); !reflect.DeepEqual(got, f) {
+		t.Errorf("with a search: %+v", got)
+	}
+	// One link has no top links.
+	if f := s.figures(t, Range{}); f.TopLinks != nil {
+		t.Errorf("one link has the top links %+v", f.TopLinks)
+	}
+}
+
+func TestOverviewWithoutClicks(t *testing.T) {
+	s := start(t, 1, tuesday, time.UTC)
+	for _, actor := range []users.User{ali, sara, admin} { // sara and admin have no links either
+		f := s.overview(t, actor, links.Filter{}, Range{})
+		if f.Clicks != 0 || f.Visitors != 0 || f.Bots != 0 || len(f.OverTime) != 30 || timesOf(f) != "" || len(f.TopLinks)+len(f.Countries) != 0 {
+			t.Errorf("%s: %+v", actor.Name, f)
+		}
+	}
+}
+
+func TestOverviewOfATag(t *testing.T) {
+	s := start(t, 4, tuesday, time.UTC)
+	exec(t, s.pool, "UPDATE links SET tags = '{summer,sale}' WHERE id = 1")
+	exec(t, s.pool, "UPDATE links SET tags = '{summer}' WHERE id IN (2, 4)")
+	exec(t, s.pool, "UPDATE links SET user_id = $1 WHERE id = 4", sara.ID)
+	at := tuesday.Add(-time.Hour)
+	for link := range int64(4) {
+		s.add(t, seen{link: link + 1, at: at, visitor: []byte{byte(link)}}, seen{link: link + 1, at: at, bot: true})
+	}
+	check := func(what, tag, want string, clicks int64) {
+		t.Helper()
+		f := s.overview(t, ali, links.Filter{Tag: tag}, Range{})
+		if f.Clicks != clicks || f.Visitors != clicks || f.Bots != clicks {
+			t.Errorf("%s: %d clicks, %d visitors and %d bots, want %d of each", what, f.Clicks, f.Visitors, f.Bots, clicks)
+		}
+		wantText(t, what, top(f), want)
+	}
+	check("no tag", "", "link-1 1, link-2 1, link-3 1", 3)
+	check("a tag", "summer", "link-1 1, link-2 1", 2)
+	check("a tag, typed in another way", " \x00SumMer\xff ", "link-1 1, link-2 1", 2)
+	check("another tag", "sale", "link-1 1", 1)
+	check("part of a tag", "summ", "", 0)
+	check("a tag of nobody", "winter", "", 0)
+
+	// Earlier clicks follow the tags of today.
+	exec(t, s.pool, "UPDATE links SET tags = '{winter}' WHERE id = 1")
+	check("a tag that was removed from a link", "summer", "link-2 1", 1)
+	check("a tag that was added", "winter", "link-1 1", 1)
+}
+
+func TestTopLinks(t *testing.T) {
+	s := start(t, 13, tuesday, time.UTC)
+	at := tuesday.Add(-time.Hour)
+	// Links 1 to 12 have two clicks, and link 13 has three. The order in which
+	// the clicks arrive does not matter for links with the same number.
+	for link := int64(13); link >= 1; link-- {
+		s.add(t, seen{link: link, at: at}, seen{link: link, at: at})
+	}
+	s.add(t, seen{link: 13, at: at})
+	// Clicks outside the range do not lift a link.
+	for range 5 {
+		s.add(t, seen{link: 9, at: tuesday.Add(-60 * 24 * time.Hour)})
+	}
+	f := s.overview(t, ali, links.Filter{}, Range{})
+	// By slug where the number is the same, and nothing is added up.
+	wantText(t, "top links", top(f), "link-13 3, link-1 2, link-10 2, link-11 2, link-12 2, link-2 2, link-3 2, link-4 2, link-5 2, link-6 2")
+	if f.Clicks != 27 || f.TopLinks[0].Share != 3.0/27 {
+		t.Errorf("%d clicks, and the first link is %+v", f.Clicks, f.TopLinks[0])
+	}
+	wantText(t, "top link of 90 days", top(s.overview(t, ali, links.Filter{}, Range{Name: Range90Days}))[:8], "link-9 7")
+}
+
+func TestOverviewWithoutDeletedLinks(t *testing.T) {
+	s := start(t, 2, tuesday, time.UTC)
+	exec(t, s.pool, "UPDATE links SET tags = '{summer}'")
+	for _, days := range []int{0, 5, 40} {
+		at := tuesday.Add(-time.Hour).AddDate(0, 0, -days)
+		s.add(t, seen{link: 1, at: at}, seen{link: 2, at: at, country: "FR", qr: true, visitor: []byte("x")}, seen{link: 2, at: at, bot: true})
+	}
+	exec(t, s.pool, "UPDATE links SET deleted_at = $1 WHERE id = 2", tuesday)
+	for actor, filters := range map[*users.User][]links.Filter{
+		&ali:   {{}, {Tag: "summer"}},
+		&admin: {{Everyone: true}, {OwnerID: ali.ID}, {Everyone: true, Tag: "summer"}},
+	} {
+		for _, filter := range filters {
+			f := s.overview(t, *actor, filter, Range{Name: Range90Days})
+			if f.Clicks != 3 || f.Visitors != 1 || f.Bots != 0 || f.FromQR != 0 || top(f) != "link-1 3" || names(f.Countries) != "Unknown 3" {
+				t.Errorf("%s, %+v: %+v", actor.Name, filter, f)
+			}
+		}
+	}
+}
+
+func TestWhoseLinksTheOverviewCovers(t *testing.T) {
+	s := start(t, 3, tuesday, time.UTC)
+	exec(t, s.pool, "UPDATE links SET tags = '{summer}'")
+	exec(t, s.pool, "UPDATE links SET user_id = $1 WHERE id = 2", sara.ID)
+	exec(t, s.pool, "UPDATE links SET user_id = $1 WHERE id = 3", admin.ID)
+	// Everyone's links have clicks by people and by bots.
+	for link := range int64(3) {
+		at := tuesday.Add(-time.Hour)
+		s.add(t, seen{link: link + 1, at: at, visitor: []byte{byte(link)}}, seen{link: link + 1, at: at, bot: true})
+	}
+	const mine, theirs, admins, all = "link-1 1", "link-2 1", "link-3 1", "link-1 1, link-2 1, link-3 1"
+	for _, tc := range []struct {
+		actor  users.User
+		filter links.Filter
+		want   string
+	}{
+		{ali, links.Filter{}, mine},
+		{ali, links.Filter{Everyone: true}, mine},
+		{ali, links.Filter{OwnerID: sara.ID}, mine},
+		{ali, links.Filter{OwnerID: admin.ID}, mine},
+		{ali, links.Filter{OwnerID: 99}, mine},
+		{ali, links.Filter{OwnerID: -1}, mine},
+		{ali, links.Filter{Everyone: true, OwnerID: sara.ID}, mine},
+		{ali, links.Filter{Everyone: true, Tag: "summer"}, mine},
+		{sara, links.Filter{Everyone: true, OwnerID: ali.ID, Tag: "summer"}, theirs},
+		{users.User{}, links.Filter{}, ""},
+		{users.User{}, links.Filter{Everyone: true, OwnerID: ali.ID}, ""},
+		{users.User{ID: ali.ID, Role: "unknown"}, links.Filter{Everyone: true}, mine},
+
+		{admin, links.Filter{}, admins},
+		{admin, links.Filter{Tag: "summer"}, admins},
+		{admin, links.Filter{OwnerID: admin.ID}, admins},
+		{admin, links.Filter{OwnerID: ali.ID}, mine},
+		{admin, links.Filter{OwnerID: 99}, ""},
+		{admin, links.Filter{OwnerID: -1}, ""},
+		{admin, links.Filter{Everyone: true}, all},
+		{admin, links.Filter{Everyone: true, OwnerID: ali.ID}, all},
+		{admin, links.Filter{Everyone: true, Tag: "winter"}, ""},
+	} {
+		f := s.overview(t, tc.actor, tc.filter, Range{})
+		n := int64(len(f.TopLinks))
+		if top(f) != tc.want || f.Clicks != n || f.Visitors != n || f.Bots != n {
+			t.Errorf("%s %+v: %q with %d clicks, %d visitors and %d bots, want %q",
+				tc.actor.Name, tc.filter, top(f), f.Clicks, f.Visitors, f.Bots, tc.want)
+		}
+	}
+}
+
+func TestOverviewErrors(t *testing.T) {
+	s := start(t, 1, tuesday, time.UTC)
+	s.add(t, seen{at: tuesday.Add(-time.Hour)})
+	f, err := s.Overview(t.Context(), ali, links.Filter{}, Range{Name: RangeCustom, From: "2026-03-02", To: "2026-03-01"})
+	var problems users.FieldErrors
+	if !errors.As(err, &problems) || problems["to"] == "" || len(problems) != 1 || !reflect.DeepEqual(f, Figures{}) {
+		t.Errorf("a refused range: %+v, %v", f, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if f, err := s.Overview(ctx, ali, links.Filter{}, Range{}); !errors.Is(err, context.Canceled) || !reflect.DeepEqual(f, Figures{}) {
+		t.Errorf("a failed query: %+v, %v", f, err)
 	}
 }

@@ -87,7 +87,7 @@ code { font-family: var(--mono); font-size: 0.9em; }
 }
 .brand { font-weight: 700; text-decoration: none; }
 .brand img { display: block; height: 2rem; max-width: 12rem; }
-.bar nav { display: flex; gap: var(--s4); }
+.bar nav { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }
 .bar-end { display: flex; align-items: center; gap: var(--s4); margin-left: auto; font-size: var(--small); }
 .bar-end span { color: var(--muted); overflow-wrap: anywhere; }
 
@@ -204,14 +204,21 @@ time { white-space: nowrap; }
 .wrap { overflow-wrap: anywhere; }
 .clip { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .row-actions { display: flex; align-items: baseline; gap: 0 var(--s3); }
+.count { text-align: right; font-variant-numeric: tabular-nums; }
+.phone { display: none; } /* what the heads of the columns say, for a narrow screen */
 a.badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s3); margin-top: var(--s4); }
+
+/* Before the columns run out of room, the actions go below each other. */
+@media (max-width: 60rem) { .row-actions { flex-wrap: wrap; } }
 
 @media (max-width: 40rem) {
   thead { position: absolute; left: -999rem; }
   table, tbody { display: block; }
   tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
   td { display: block; padding: var(--s1) 0; border: 0; }
+  .count { text-align: left; }
+  .phone { display: inline; }
 }
 
 .short { max-width: 27rem; }
@@ -253,6 +260,7 @@ table.numbers { display: table; }
 .numbers th:last-child, .numbers td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 0 var(--s5); }
 .breakdowns > * { min-width: 0; }
+.breakdowns > .whole { grid-column: 1 / -1; }
 .shares { margin: 0; padding: 0; list-style: none; }
 .shares li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s3); margin-bottom: var(--s3); }
 .share-name { min-width: 0; overflow-wrap: anywhere; }

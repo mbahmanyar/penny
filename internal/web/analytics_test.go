@@ -2,13 +2,18 @@ package web
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"penny/internal/analytics"
 )
@@ -231,4 +236,210 @@ func TestFullRecorderLeavesRedirectsAlone(t *testing.T) {
 		t.Errorf("%d visits were counted, want only the first", n)
 	}
 	wantRedirect(t, "after the recorder stopped", visit(), target+"?utm_source=x")
+}
+
+// topLinks returns the addresses that the top links lead to, in order.
+func topLinks(page string) (addresses []string) {
+	_, page, _ = strings.Cut(page, "<h3>Top links</h3>")
+	for _, m := range regexp.MustCompile(`<a href="(/app/links/[^"]+)">`).FindAllStringSubmatch(page, -1) {
+		addresses = append(addresses, html.UnescapeString(m[1]))
+	}
+	return addresses
+}
+
+func TestOverviewPage(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	long := strings.Repeat("Long", 50)
+	s.addLink(admin, url.Values{"slug": {"plain"}, "tags": {"summer"}})
+	s.addLink(admin, url.Values{"slug": {"titled"}, "title": {"Sale & <b>more</b>"}, "tags": {"summer, sale"}})
+	s.addLink(admin, url.Values{"slug": {"long"}, "title": {long}})
+	s.addClicks("plain", stored{country: "DE", visitor: 1})
+	s.addClicks("titled", stored{country: "DE", qr: true, visitor: 1}, stored{visitor: 2}, stored{bot: true})
+	s.addClicks("long", stored{country: "FR", visitor: 3})
+
+	res := s.get("/app/analytics", admin)
+	wantStatus(t, "overview", res, 200)
+	page := body(t, res)
+	if clicks, visitors := total(page, "Total clicks"), total(page, "Unique visitors"); clicks != "4" || visitors != "3" {
+		t.Errorf("%s clicks and %s visitors, want 4 and 3", clicks, visitors)
+	}
+	wantOnPage(t, "overview", page, "<title>Analytics", "<h1>Analytics</h1>", `method="get" action="/app/analytics"`, "Days and hours are in UTC.",
+		returning, "1 click by bots is not included.", "Show as a table", `<option value="30d" selected>`,
+		`<label for="tag">Tag</label>`, `<option value="sale">sale</option>`, `<option value="summer">summer</option>`,
+		"Sale &amp; &lt;b&gt;more&lt;/b&gt;</a>", testBase+"/titled", ">plain</a>", testBase+"/plain", ">"+long+"</a>", "2 clicks, 50%")
+	wantOnPage(t, "overview", page, chartFiles...)
+	wantNotOnPage(t, "overview", page, noClicks, "<b>more")
+	wantNothingInline(t, "overview", page)
+	if got := rows(page); len(got) != 30 {
+		t.Errorf("the table has %v", got)
+	}
+	if got, want := topLinks(page), []string{"/app/links/2?range=30d", "/app/links/3?range=30d", "/app/links/1?range=30d"}; !slices.Equal(got, want) {
+		t.Errorf("the top links lead to %v, want %v", got, want)
+	}
+	order := []string{`name="range"`, `name="from"`, `name="to"`, `name="tag"`, "Total clicks", returning, "by bots", "Clicks over time", ">Countries<",
+		">Devices<", ">Browsers<", ">Operating systems<", ">Referring sites<", ">QR code compared with others<", ">Top links<"}
+	for i := 1; i < len(order); i++ {
+		if strings.Index(page, order[i-1]) > strings.Index(page, order[i]) {
+			t.Errorf("%q comes after %q", order[i-1], order[i])
+		}
+	}
+	if again := body(t, s.get("/app/analytics", admin)); again != page {
+		t.Error("the same address gives another view")
+	}
+
+	wantRedirect(t, "signed out", s.get("/app/analytics?range=7d"), "/login?next=%2Fapp%2Fanalytics%3Frange%3D7d")
+}
+
+func TestRangeAndTagOfTheOverview(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	s.addLink(admin, url.Values{"slug": {"sale"}, "tags": {"summer sale, a&b"}})
+	s.addLink(admin, url.Values{"slug": {"other"}})
+	january := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+	s.addClicks("sale", stored{}, stored{at: january}, stored{at: january.Add(48 * time.Hour)}, stored{bot: true}, stored{at: january, bot: true})
+	s.addClicks("other", stored{}, stored{}, stored{at: time.Now().Add(-40 * 24 * time.Hour)}, stored{at: january})
+
+	for _, tc := range []struct {
+		query, selected, tag, clicks string
+		rows                         int
+		top                          []string
+	}{
+		{"", "30d", "", "3", 30, []string{"/app/links/2?range=30d", "/app/links/1?range=30d"}},
+		{"?range=anything", "30d", "", "3", 30, []string{"/app/links/2?range=30d", "/app/links/1?range=30d"}},
+		{"?range=24h", "24h", "", "3", 24, []string{"/app/links/2?range=24h", "/app/links/1?range=24h"}},
+		{"?range=7d&from=2026-01-05&to=2026-01-07", "7d", "", "3", 7, []string{"/app/links/2?range=7d", "/app/links/1?range=7d"}},
+		{"?range=90d", "90d", "", "4", 90, []string{"/app/links/2?range=90d", "/app/links/1?range=90d"}},
+		{"?range=custom&from=2026-01-05&to=2026-01-07", "custom", "", "3", 3,
+			[]string{"/app/links/1?from=2026-01-05&range=custom&to=2026-01-07", "/app/links/2?from=2026-01-05&range=custom&to=2026-01-07"}},
+		{"?range=7d&tag=summer+sale", "7d", "summer sale", "1", 7, []string{"/app/links/1?range=7d"}},
+		{"?tag=+Summer+SALE%00+", "30d", "summer sale", "1", 30, []string{"/app/links/1?range=30d"}},
+		{"?range=custom&from=2026-01-05&to=2026-01-05&tag=a%26b", "custom", "a&b", "1", 1,
+			[]string{"/app/links/1?from=2026-01-05&range=custom&to=2026-01-05"}},
+	} {
+		res := s.get("/app/analytics"+tc.query, admin)
+		wantStatus(t, tc.query, res, 200)
+		page := body(t, res)
+		wantOnPage(t, tc.query, page, `<option value="`+tc.selected+`" selected>`)
+		if tc.tag != "" {
+			wantOnPage(t, tc.query, page, `<option value="`+html.EscapeString(tc.tag)+`" selected>`)
+		}
+		if tc.selected != "custom" {
+			wantOnPage(t, tc.query, page, `name="from" type="date" value=""`, `name="to" type="date" value=""`)
+		}
+		if got := total(page, "Total clicks"); got != tc.clicks || len(rows(page)) != tc.rows {
+			t.Errorf("%s: %s clicks in %d rows, want %s in %d", tc.query, got, len(rows(page)), tc.clicks, tc.rows)
+		}
+		got := topLinks(page)
+		if !slices.Equal(got, tc.top) {
+			t.Errorf("%s: the top links lead to %v, want %v", tc.query, got, tc.top)
+		}
+		for _, address := range got {
+			linkPage := body(t, s.get(address, admin))
+			wantOnPage(t, address, linkPage, `<option value="`+tc.selected+`" selected>`)
+			if n := len(rows(linkPage)); n != tc.rows {
+				t.Errorf("%s has %d rows, want %d", address, n, tc.rows)
+			}
+		}
+	}
+
+	// A tag that no link has gives nothing, rather than everything.
+	page := body(t, s.get("/app/analytics?tag=%3Cunknown%3E", admin))
+	wantOnPage(t, "unknown tag", page, noClicks, `<option value="&lt;unknown&gt;" selected>`, `name="range"`)
+	wantNotOnPage(t, "unknown tag", page, "Clicks over time", "data-chart", "<rect", "Countries", "compared with others", "Top links", "by bots", "<unknown>")
+	wantNotOnPage(t, "unknown tag", page, chartFiles...)
+	if got := total(page, "Total clicks"); got != "0" {
+		t.Errorf("unknown tag: %s clicks", got)
+	}
+}
+
+func TestRefusedRangeOfTheOverview(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	s.addLink(admin, url.Values{"slug": {"sale"}, "tags": {"summer"}})
+	s.addClicks("sale", stored{}, stored{bot: true})
+	for _, tc := range []struct{ query, field, message, typed string }{
+		{"from=2026-02-30&to=2026-03-02", "from", "Enter a day that exists", `value="2026-02-30"`},
+		{"from=2026-03-02&to=2026-03-01", "to", "The last day cannot be before the first.", `value="2026-03-01"`},
+	} {
+		for _, tag := range []string{"summer", "unknown"} {
+			res := s.get("/app/analytics?range=custom&"+tc.query+"&tag="+tag, admin)
+			wantStatus(t, tc.query, res, 422)
+			page := body(t, res)
+			wantOnPage(t, tc.query, page, tc.typed, `<p class="problem" id="`+tc.field+`-note">`+tc.message,
+				`<option value="custom" selected>`, `<option value="`+tag+`" selected>`, `<option value="summer"`)
+			wantNotOnPage(t, tc.query, page, "Total clicks", "Clicks over time", "by bots", noClicks, "data-clicks", "Top links")
+			wantNotOnPage(t, tc.query, page, chartFiles...)
+		}
+	}
+}
+
+func TestOverviewWithoutClicks(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	check := func(what string) {
+		t.Helper()
+		res := s.get("/app/analytics", admin)
+		wantStatus(t, what, res, 200)
+		page := body(t, res)
+		wantOnPage(t, what, page, noClicks, `name="range"`, `name="tag"`)
+		wantNotOnPage(t, what, page, "Clicks over time", "data-chart", "<rect", "Countries", "Top links")
+		wantNotOnPage(t, what, page, chartFiles...)
+	}
+	check("without links")
+	s.addLink(admin, url.Values{"slug": {"sale"}})
+	check("without clicks")
+	s.addClicks("sale", stored{bot: true})
+	check("with bots only")
+	wantOnPage(t, "with bots only", body(t, s.get("/app/analytics", admin)), "1 click by bots is not included.")
+}
+
+func TestOverviewShowsOwnLinks(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	s.addLink(admin, url.Values{"slug": {"admins"}, "tags": {"both, admins-tag"}})
+	s.addLink(member, url.Values{"slug": {"members"}, "tags": {"both, members-tag"}})
+	s.addClicks("admins", stored{country: "DE"}, stored{country: "DE"}, stored{bot: true})
+	s.addClicks("members", stored{country: "FR"}, stored{country: "FR"}, stored{country: "FR"})
+
+	for _, query := range []string{"", "?owner=all", "?owner=1", "?owner=2", "?owner=99", "?owner=x", "?tag=both&owner=all"} {
+		page := body(t, s.get("/app/analytics"+query, member))
+		wantOnPage(t, "a user"+query, page, testBase+"/members", ">FR<", "members-tag")
+		wantNotOnPage(t, "a user"+query, page, testBase+"/admins", ">DE<", "admins-tag", "by bots", "Bita")
+		if got := total(page, "Total clicks"); got != "3" {
+			t.Errorf("a user%s: %s clicks, want 3", query, got)
+		}
+	}
+	page := body(t, s.get("/app/analytics", admin))
+	wantOnPage(t, "an admin", page, testBase+"/admins", "admins-tag")
+	wantNotOnPage(t, "an admin", page, testBase+"/members", ">FR<", "members-tag")
+	if got := total(page, "Total clicks"); got != "2" {
+		t.Errorf("an admin: %s clicks, want 2", got)
+	}
+	page = body(t, s.get("/app/analytics?tag=admins-tag", member))
+	wantOnPage(t, "a tag of someone else", page, noClicks)
+}
+
+func TestOverviewWithoutFigures(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	closed, err := pgxpool.NewWithConfig(t.Context(), s.pool.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	s.analytics = analytics.NewService(closed, s.links, time.UTC)
+	res := s.get("/app/analytics", admin)
+	wantStatus(t, "no figures", res, 500)
+	page := body(t, res)
+	wantOnPage(t, "no figures", page, "Something went wrong")
+	wantNotOnPage(t, "no figures", page, "Total clicks", noClicks)
+}
+
+func TestAnalyticsInTheNavigation(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	for name, cookie := range map[string]*http.Cookie{"admin": admin, "user": member} {
+		for _, path := range []string{"/app", "/app/analytics", "/app/settings"} {
+			page := body(t, s.get(path, cookie))
+			if !regexp.MustCompile(`<nav aria-label="Main">\s*<a href="/app">Links</a>\s*<a href="/app/analytics">Analytics</a>`).MatchString(page) {
+				t.Errorf("%s, %s: no link to the overview after that to the list", name, path)
+			}
+		}
+	}
 }

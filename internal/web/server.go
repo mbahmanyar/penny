@@ -127,6 +127,7 @@ func (s *Server) routes() {
 
 	app := e.Group("/app", s.requireUser)
 	app.GET("", s.listLinks)
+	app.GET("/analytics", s.overview)
 	app.GET("/links/new", s.newLinkForm)
 	app.POST("/links", s.createLink)
 	app.POST("/links/preview", s.previewLink)

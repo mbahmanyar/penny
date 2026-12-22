@@ -239,6 +239,8 @@ ORDER BY
   CASE WHEN $6 = 'title-desc' THEN lower(l.title) END DESC,
   CASE WHEN $6 = 'oldest' THEN l.created_at END,
   CASE WHEN $6 = 'oldest' THEN l.id END,
+  CASE WHEN $6 = 'clicks' THEN l.click_count END DESC,
+  CASE WHEN $6 = 'clicks-asc' THEN l.click_count END,
   l.created_at DESC, l.id DESC
 LIMIT $8::bigint OFFSET $7::bigint
 `

@@ -77,6 +77,46 @@ func TestListKeepsItsView(t *testing.T) {
 	wantOnPage(t, "no match", body(t, s.get("/app?q=nothing", admin)), "No links match", "0 links")
 }
 
+func TestClicksInTheListOfLinks(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	// The number is that of the link, not of the clicks that are still stored.
+	if _, err := s.pool.Exec(t.Context(), `INSERT INTO links (user_id, slug, destination, title, tags, click_count, created_at)
+		SELECT 1, 'link-' || n, 'https://example.com', 'Title', '{summer}', n / 2, now() + n * interval '1 second'
+		FROM generate_series(1, 60) n`); err != nil {
+		t.Fatal(err)
+	}
+	s.addClicks("link-60", stored{}, stored{bot: true})
+	order := func(page string) string {
+		slugs := []string{}
+		for _, m := range regexp.MustCompile(`<span class="muted">`+testBase+`/(link-\d+)</span>`).FindAllStringSubmatch(page, -1) {
+			slugs = append(slugs, m[1])
+		}
+		return strings.Join(slugs, " ")
+	}
+
+	page := body(t, s.get("/app", admin))
+	wantOnPage(t, "list", page, `<th scope="col" class="count">Clicks (all time)</th>`,
+		// A phone does not show the heads of the columns.
+		`<td class="count">30<span class="phone"> clicks, all time</span></td>`,
+		`<option value="clicks">Most clicks</option>`, `<option value="clicks-asc">Fewest clicks</option>`)
+
+	page = body(t, s.get("/app?sort=clicks&q=link&tag=summer&status=active&page=2", admin))
+	wantOnPage(t, "most clicks", page, `<option value="clicks" selected>`, "Page 2 of 3",
+		`href="/app?page=3&amp;q=link&amp;sort=clicks&amp;status=active&amp;tag=summer"`,
+		`href="/app?q=link&amp;sort=clicks&amp;status=active&amp;tag=summer"`,
+		`name="back" value="/app?page=2&amp;q=link&amp;sort=clicks&amp;status=active&amp;tag=summer"`)
+	if got := order(page); !strings.HasPrefix(got, "link-35 link-34 ") || !strings.HasSuffix(got, " link-12 link-11") {
+		t.Errorf("most clicks: %s", got)
+	}
+	page = body(t, s.get("/app?sort=clicks-asc", admin))
+	wantOnPage(t, "fewest clicks", page, `<option value="clicks-asc" selected>`, `href="/app?page=2&amp;sort=clicks-asc"`,
+		`<td class="count">0<span class="phone"> clicks, all time</span></td>`,
+		`<td class="count">1<span class="phone"> click, all time</span></td>`)
+	if got := order(page); !strings.HasPrefix(got, "link-1 link-3 link-2 link-5 link-4 ") {
+		t.Errorf("fewest clicks: %s", got)
+	}
+}
+
 func TestChangeLinkThroughThePages(t *testing.T) {
 	s, admin := newReadySite(t, testBase)
 	path := s.addLink(admin, url.Values{"slug": {"sale"}})

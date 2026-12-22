@@ -44,6 +44,9 @@ type Link struct {
 	UTM         destination.UTM
 	DisabledAt  *time.Time
 	CreatedAt   time.Time
+	// Clicks counts the visits to the destination since counting began, without
+	// those by bots.
+	Clicks int64
 	// ExpiresAt is when the link stops leading to its destination, or nil.
 	ExpiresAt *time.Time
 	// FallbackURL is where visitors go once the link has expired, or "".
@@ -97,7 +100,7 @@ func fromRow(row sqlc.Link, owner string) Link {
 	return Link{
 		ID: row.ID, OwnerID: row.UserID, OwnerName: owner, Slug: row.Slug, Destination: row.Destination,
 		Title: row.Title, Tags: row.Tags, UTM: row.Utm, DisabledAt: row.DisabledAt, CreatedAt: row.CreatedAt,
-		ExpiresAt: row.ExpiresAt, FallbackURL: row.FallbackUrl, HasPassword: row.PasswordHash != nil,
+		Clicks: row.ClickCount, ExpiresAt: row.ExpiresAt, FallbackURL: row.FallbackUrl, HasPassword: row.PasswordHash != nil,
 		HeldAt: row.HeldAt, HeldReason: row.HeldReason,
 	}
 }

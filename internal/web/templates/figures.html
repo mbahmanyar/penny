@@ -51,12 +51,12 @@
 </details>
 <div class="breakdowns">
   {{- range .Breakdowns}}
-  <div>
+  <div{{if .Wide}} class="whole"{{end}}>
     <h3>{{.Title}}</h3>
     <ul class="shares">
       {{- range .Bars}}
       <li>
-        <span class="share-name">{{.Name}}</span>
+        <span class="share-name">{{if .URL}}<a href="{{.URL}}">{{.Name}}</a><br><span class="muted">{{short .Slug}}</span>{{else}}{{.Name}}{{end}}</span>
         <span class="share-number">{{.Text}}</span>
         <svg class="share" aria-hidden="true" focusable="false"><rect width="{{.Length}}%" height="100%"/></svg>
       </li>

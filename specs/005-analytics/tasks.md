@@ -81,15 +81,15 @@ and the order of the list with those numbers.
 
 ### Tests
 
-- [ ] T022 [P] [US2] Test the overview in `internal/analytics/figures_test.go`: all of a user's links together; a tag as it is on the links today; one visitor of two links on one day is one unique visitor; the 10 links with the most clicks in the range; deleted links in no figure, also for past days; disabled and expired links included
-- [ ] T023 [P] [US2] Test in `internal/links/list_test.go` the orders `clicks` and `clicks-asc`, with equal numbers newest first, together with search, tag and status, and `Clicks` on each link
-- [ ] T024 [P] [US2] Test in `internal/web/analytics_test.go` and `internal/web/links_test.go`: `/app/analytics` with `range`, `from`, `to` and `tag` of contracts/http.md; an unknown range as not set, a tag that no link has gives no clicks; the same address gives the same view; top links lead to the link page with the same range; "Analytics" in the navigation after "Links"; the "Clicks" column labelled as all time, and both sort orders in the form
+- [X] T022 [P] [US2] Test the overview in `internal/analytics/figures_test.go`: all of a user's links together; a tag as it is on the links today; one visitor of two links on one day is one unique visitor; the 10 links with the most clicks in the range; deleted links in no figure, also for past days; disabled and expired links included
+- [X] T023 [P] [US2] Test in `internal/links/list_test.go` the orders `clicks` and `clicks-asc`, with equal numbers newest first, together with search, tag and status, and `Clicks` on each link
+- [X] T024 [P] [US2] Test in `internal/web/analytics_test.go` and `internal/web/links_test.go`: `/app/analytics` with `range`, `from`, `to` and `tag` of contracts/http.md; an unknown range as not set, a tag that no link has gives no clicks; the same address gives the same view; top links lead to the link page with the same range; "Analytics" in the navigation after "Links"; the "Clicks" column labelled as all time, and both sort orders in the form
 
 ### Implementation
 
-- [ ] T025 [US2] Add the overview to `internal/analytics/figures.go`, taking a `links.Filter` for tag and owner. Export the owner rule of `links.Filter` in `internal/links/list.go`, so that both use the same one (FR-018, FR-031; needs T019, T022)
-- [ ] T026 [US2] Add GET `/app/analytics` in `internal/web/analytics.go` with `internal/web/templates/analytics.html`, using `figures.html` and the tag filter of the list. Register it in `internal/web/server.go`, and add it to the navigation in `internal/web/templates/layout.html` (FR-018, FR-024; needs T021, T024, T025)
-- [ ] T027 [US2] Add `Clicks` to `Link` in `internal/links/links.go`, the two sort orders in `internal/links/list.go` and `ListLinks` in `internal/db/queries/links.sql`, and the column and options in `internal/web/templates/links.html` (FR-025; needs T023)
+- [X] T025 [US2] Add the overview to `internal/analytics/figures.go`, taking a `links.Filter` for tag and owner. Export the owner rule of `links.Filter` in `internal/links/list.go`, so that both use the same one (FR-018, FR-031; needs T019, T022)
+- [X] T026 [US2] Add GET `/app/analytics` in `internal/web/analytics.go` with `internal/web/templates/analytics.html`, using `figures.html` and the tag filter of the list. Register it in `internal/web/server.go`, and add it to the navigation in `internal/web/templates/layout.html` (FR-018, FR-024; needs T021, T024, T025)
+- [X] T027 [US2] Add `Clicks` to `Link` in `internal/links/links.go`, the two sort orders in `internal/links/list.go` and `ListLinks` in `internal/db/queries/links.sql`, and the column and options in `internal/web/templates/links.html` (FR-025; needs T023)
 
 **Checkpoint**: Campaigns can be compared.
 

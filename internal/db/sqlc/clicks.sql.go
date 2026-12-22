@@ -116,6 +116,7 @@ SELECT
   END::text AS kind,
   COALESCE(c.country, c.device, c.browser, c.os, c.referrer_domain, l.slug)::text AS value,
   COALESCE(l.id, 0)::bigint AS link_id,
+  COALESCE(l.title, '')::text AS title,
   count(*) AS clicks
 FROM clicks c
 JOIN links l ON l.id = c.link_id
@@ -125,7 +126,7 @@ WHERE l.deleted_at IS NULL
   AND ($3::text = '' OR $3 = ANY (l.tags))
   AND c.ts >= $4 AND c.ts < $5
   AND NOT c.is_bot
-GROUP BY GROUPING SETS ((c.country), (c.device), (c.browser), (c.os), (c.referrer_domain), (l.id, l.slug))
+GROUP BY GROUPING SETS ((c.country), (c.device), (c.browser), (c.os), (c.referrer_domain), (l.id, l.slug, l.title))
 `
 
 type CountClicksByValueParams struct {
@@ -140,11 +141,13 @@ type CountClicksByValueRow struct {
 	Kind   string
 	Value  string
 	LinkID int64
+	Title  string
 	Clicks int64
 }
 
 // Every breakdown at once: how many clicks each country, device and so on has.
-// An unknown value is empty. For a link, the value is its slug.
+// An unknown value is empty. For a link, the value is its slug; link_id and
+// title are only filled in there.
 func (q *Queries) CountClicksByValue(ctx context.Context, arg CountClicksByValueParams) ([]CountClicksByValueRow, error) {
 	rows, err := q.db.Query(ctx, countClicksByValue,
 		arg.LinkID,
@@ -164,6 +167,7 @@ func (q *Queries) CountClicksByValue(ctx context.Context, arg CountClicksByValue
 			&i.Kind,
 			&i.Value,
 			&i.LinkID,
+			&i.Title,
 			&i.Clicks,
 		); err != nil {
 			return nil, err

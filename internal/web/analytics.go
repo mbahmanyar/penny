@@ -1,19 +1,50 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"math"
+	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
 	"penny/internal/analytics"
+	"penny/internal/links"
 	"penny/internal/users"
 )
 
 // askedRange is the range that the address of a page asks for.
 func askedRange(c *gin.Context) analytics.Range {
 	return analytics.Range{Name: c.Query("range"), From: c.Query("from"), To: c.Query("to")}
+}
+
+type overviewData struct {
+	Filter links.Filter // as it was applied
+	Tags   []string
+	Stats  figuresSection
+}
+
+// overview shows the figures of all of the person's links together.
+func (s *Server) overview(c *gin.Context) {
+	actor, _ := currentUser(c)
+	data := overviewData{Filter: links.Filter{Tag: c.Query("tag")}.Clean(actor)}
+	asked := askedRange(c)
+	figures, err := s.analytics.Overview(c.Request.Context(), actor, data.Filter, asked)
+	if data.Stats, err = newFiguresSection(asked, figures, err); err != nil {
+		s.fail(c, err)
+		return
+	}
+	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, data.Filter); err != nil {
+		s.fail(c, err)
+		return
+	}
+	status := http.StatusOK
+	if data.Stats.Problems != nil {
+		status = http.StatusUnprocessableEntity
+	}
+	s.render(c, status, "analytics.html", view{Title: "Analytics", Data: data, Chart: data.Stats.hasChart()})
 }
 
 // figuresSection is the range fields of a page and the figures they lead to.
@@ -28,6 +59,9 @@ func (s figuresSection) FromField() field { return s.dayField("from", "First day
 
 // ToField is the last day of a custom range.
 func (s figuresSection) ToField() field { return s.dayField("to", "Last day (custom range)") }
+
+// hasChart reports whether the page draws a chart.
+func (s figuresSection) hasChart() bool { return s.Figures != nil && s.Figures.Clicks > 0 }
 
 func (s figuresSection) dayField(name, label string) field {
 	out := s.Optional(name, label, "")
@@ -47,13 +81,24 @@ func newFiguresSection(asked analytics.Range, f analytics.Figures, err error) (f
 	case err != nil:
 		return figuresSection{}, err
 	default:
-		view := newFiguresView(f)
-		out.Range, out.Figures = f.Period.Range, &view
+		out.Range = f.Period.Range
 		if out.Range != analytics.RangeCustom {
 			out.Values = nil // the days did not count, so they do not stay in the address
 		}
+		view := newFiguresView(f, rangeQuery(out.Range, out.Values))
+		out.Figures = &view
 	}
 	return out, nil
+}
+
+// rangeQuery is the part of an address that asks for a range. The days are
+// those of a custom one.
+func rangeQuery(name string, days url.Values) string {
+	query := url.Values{"range": {name}}
+	for day, value := range days {
+		query[day] = value
+	}
+	return query.Encode()
 }
 
 // figuresView is what figures.html shows, of one link or of several.
@@ -74,16 +119,21 @@ type chartRow struct {
 
 type breakdown struct {
 	Title string
+	Wide  bool // it takes the whole width of the page
 	Bars  []bar
 }
 
 type bar struct {
 	Name   string
+	URL    string // the page of a top link, or ""
+	Slug   string // of a top link
 	Text   string // the number and share of clicks
 	Length string // of the bar, in percent
 }
 
-func newFiguresView(f analytics.Figures) figuresView {
+// newFiguresView prepares the figures. The top links lead to their pages with
+// the given range in the address.
+func newFiguresView(f analytics.Figures, inRange string) figuresView {
 	v := figuresView{Clicks: f.Clicks, Visitors: f.Visitors, Unit: "Day"}
 	switch {
 	case f.Bots == 1:
@@ -118,18 +168,28 @@ func newFiguresView(f analytics.Figures) figuresView {
 	} {
 		out := breakdown{Title: b.title}
 		for _, e := range b.entries {
-			clicks := strconv.FormatInt(e.Clicks, 10) + " clicks"
-			if e.Clicks == 1 {
-				clicks = "1 click"
-			}
-			out.Bars = append(out.Bars, bar{
-				Name: e.Name, Text: clicks + ", " + percent(e.Share),
-				Length: strconv.FormatFloat(100*e.Share, 'f', 2, 64),
-			})
+			out.Bars = append(out.Bars, newBar(e))
 		}
 		v.Breakdowns = append(v.Breakdowns, out)
 	}
+	if len(f.TopLinks) > 0 {
+		top := breakdown{Title: "Top links", Wide: true}
+		for _, l := range f.TopLinks {
+			b := newBar(analytics.Entry{Name: cmp.Or(l.Title, l.Slug), Clicks: l.Clicks, Share: l.Share})
+			b.URL, b.Slug = linkPath(l.ID)+"?"+inRange, l.Slug
+			top.Bars = append(top.Bars, b)
+		}
+		v.Breakdowns = append(v.Breakdowns, top)
+	}
 	return v
+}
+
+func newBar(e analytics.Entry) bar {
+	clicks := strconv.FormatInt(e.Clicks, 10) + " clicks"
+	if e.Clicks == 1 {
+		clicks = "1 click"
+	}
+	return bar{Name: e.Name, Text: clicks + ", " + percent(e.Share), Length: strconv.FormatFloat(100*e.Share, 'f', 2, 64)}
 }
 
 // percent is a share in whole percent. It does not round a small part to

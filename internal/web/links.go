@@ -440,7 +440,5 @@ func (s *Server) renderLinkPage(c *gin.Context, status int, link links.Link, f f
 	if data.Stats.Problems != nil {
 		status = http.StatusUnprocessableEntity
 	}
-	s.render(c, status, "link.html", view{
-		Title: title, Data: data, Chart: data.Stats.Figures != nil && data.Stats.Figures.Clicks > 0,
-	})
+	s.render(c, status, "link.html", view{Title: title, Data: data, Chart: data.Stats.hasChart()})
 }

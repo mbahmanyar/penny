@@ -16,6 +16,23 @@
 </div>
 {{end}}
 
+{{/* tag-field takes the page's data, with its Tags and Filter. */}}
+{{define "tag-field"}}
+<div class="field">
+  <label for="tag">Tag</label>
+  <select id="tag" name="tag">
+    <option value="">Any</option>
+    {{- $found := false}}
+    {{- range $.Tags}}
+    <option value="{{.}}"{{if eq . $.Filter.Tag}}{{$found = true}} selected{{end}}>{{.}}</option>
+    {{- end}}
+    {{- if and $.Filter.Tag (not $found)}}
+    <option value="{{$.Filter.Tag}}" selected>{{$.Filter.Tag}}</option>
+    {{- end}}
+  </select>
+</div>
+{{- end}}
+
 {{define "problems"}}
 {{- if .Notice}}
 <p class="notice bad" role="alert">{{.Notice}}</p>

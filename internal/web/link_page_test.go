@@ -364,7 +364,7 @@ func TestHoursThatReadTheSame(t *testing.T) {
 		Period:   analytics.Period{Range: analytics.Range24Hours},
 		Clicks:   3,
 		OverTime: []analytics.Point{{Start: first, Clicks: 1}, {Start: second, Clicks: 2}},
-	})
+	}, "range=24h")
 	want := []chartRow{
 		{Label: "25 Oct 2026, 02:00 CEST", Tick: "02:00 CEST", Clicks: 1},
 		{Label: "25 Oct 2026, 02:00 CET", Tick: "02:00 CET", Clicks: 2},
