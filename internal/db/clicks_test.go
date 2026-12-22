@@ -3,6 +3,9 @@ package db_test
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -158,4 +161,115 @@ func TestRefusedBatchAddsNothing(t *testing.T) {
 		t.Error("a batch with a wrong country was accepted")
 	}
 	wantClicks(t, pool, "refused batch", 0, 0, 0)
+}
+
+// TestFigureQueries checks which links and which time the figure queries cover.
+// What the figures mean is tested in internal/analytics.
+func TestFigureQueries(t *testing.T) {
+	pool := withLinks(t, 5)
+	for _, statement := range []string{
+		"INSERT INTO users (email, name, role) VALUES ('b@example.com', 'B', 'user')",
+		"UPDATE links SET user_id = 2 WHERE id IN (3, 4)",
+		"UPDATE links SET tags = '{summer,sale}' WHERE id IN (2, 3, 5)",
+		"UPDATE links SET disabled_at = now(), expires_at = date_trunc('minute', now()) WHERE id = 1",
+		"UPDATE links SET deleted_at = now() WHERE id = 5",
+	} {
+		if _, err := pool.Exec(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Each link has as many clicks as its ID, by one visitor, and one by a bot.
+	var batch sqlc.AddClicksParams
+	for link := int64(1); link <= 5; link++ {
+		for range link {
+			addClick(&batch, link, false)
+		}
+		addClick(&batch, link, true)
+	}
+	middle := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	for i, link := range batch.LinkIds {
+		batch.VisitorHashes[i] = fmt.Appendf(nil, "visitor %08d", link)
+		batch.Times[i] = middle
+	}
+	// Just before and just after the time that is asked for.
+	for _, at := range []time.Time{middle.Add(-time.Hour - time.Microsecond), middle.Add(time.Hour)} {
+		addClick(&batch, 1, false)
+		addClick(&batch, 1, true)
+		n := len(batch.Times)
+		batch.Times[n-1], batch.Times[n-2] = at, at
+	}
+	if err := write(t.Context(), pool, batch); err != nil {
+		t.Fatal(err)
+	}
+
+	id := func(n int64) *int64 { return &n }
+	q := sqlc.New(pool)
+	for _, tc := range []struct {
+		name        string
+		link, owner *int64
+		tag         string
+		links       []int64 // with clicks, in order
+	}{
+		{"everything", nil, nil, "", []int64{1, 2, 3, 4}},
+		{"one link", id(2), nil, "", []int64{2}},
+		{"a disabled and expired link", id(1), nil, "", []int64{1}},
+		{"a deleted link", id(5), nil, "", nil},
+		{"an owner", nil, id(2), "", []int64{3, 4}},
+		{"an unknown owner", nil, id(9), "", nil},
+		{"a tag", nil, nil, "sale", []int64{2, 3}},
+		{"part of a tag", nil, nil, "sal", nil},
+		{"an owner and a tag", nil, id(1), "summer", []int64{2}},
+		{"a link of another owner", id(2), id(2), "", nil},
+	} {
+		which := sqlc.CountClicksParams{LinkID: tc.link, OwnerID: tc.owner, Tag: tc.tag,
+			StartsAt: middle.Add(-time.Hour), EndsAt: middle.Add(time.Hour)}
+		var want sqlc.CountClicksRow
+		for _, link := range tc.links {
+			want.Clicks, want.QrClicks, want.Bots = want.Clicks+link, want.QrClicks+link, want.Bots+1
+		}
+		if got, err := q.CountClicks(t.Context(), which); err != nil || got != want {
+			t.Errorf("%s: %+v, want %+v, %v", tc.name, got, want, err)
+		}
+		if got, err := q.CountVisitors(t.Context(), sqlc.CountVisitorsParams(which)); err != nil || got != int64(len(tc.links)) {
+			t.Errorf("%s: %d visitors, %v", tc.name, got, err)
+		}
+
+		overTime, err := q.CountClicksOverTime(t.Context(), sqlc.CountClicksOverTimeParams{
+			LinkID: which.LinkID, OwnerID: which.OwnerID, Tag: which.Tag, StartsAt: which.StartsAt, EndsAt: which.EndsAt,
+			Starts: []time.Time{which.StartsAt, middle, middle.Add(time.Minute)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case want.Clicks == 0 && len(overTime) == 0:
+		case len(overTime) != 1 || overTime[0].Position != 2 || overTime[0].Clicks != want.Clicks:
+			t.Errorf("%s: over time %+v", tc.name, overTime)
+		}
+
+		rows, err := q.CountClicksByValue(t.Context(), sqlc.CountClicksByValueParams(which))
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.SortFunc(rows, func(a, b sqlc.CountClicksByValueRow) int { return int(a.LinkID - b.LinkID) })
+		links, values := []int64{}, map[string]string{}
+		for _, row := range rows {
+			if row.Kind == "link" {
+				if links = append(links, row.LinkID); row.Value != fmt.Sprintf("link-%d", row.LinkID) || row.Clicks != row.LinkID {
+					t.Errorf("%s: link %+v", tc.name, row)
+				}
+				continue
+			}
+			if values[row.Kind] = row.Value; row.LinkID != 0 || row.Clicks != want.Clicks {
+				t.Errorf("%s: value %+v", tc.name, row)
+			}
+		}
+		wantValues := map[string]string{"country": "DE", "device": "mobile", "browser": "Chrome", "system": "Android", "site": "example.org"}
+		if len(tc.links) == 0 {
+			wantValues = map[string]string{}
+		}
+		if !slices.Equal(links, tc.links) || !maps.Equal(values, wantValues) {
+			t.Errorf("%s: links %v and values %v", tc.name, links, values)
+		}
+	}
 }

@@ -19,3 +19,71 @@ WITH added AS (
 UPDATE links l SET click_count = l.click_count + n.clicks
 FROM (SELECT link_id, count(*) AS clicks FROM added WHERE NOT is_bot GROUP BY link_id) n
 WHERE l.id = n.link_id;
+
+-- name: CountClicks :one
+-- The clicks of one link, or of all links with an owner and a tag, and how many
+-- by bots are left out. Deleted links never count. Whoever calls this and the
+-- next three has checked who is asking. All four cover the same clicks if they
+-- run in one transaction that sees one moment.
+SELECT count(*) FILTER (WHERE NOT c.is_bot) AS clicks,
+  count(*) FILTER (WHERE NOT c.is_bot AND c.is_qr) AS qr_clicks,
+  count(*) FILTER (WHERE c.is_bot) AS bots
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND (sqlc.narg(link_id)::bigint IS NULL OR l.id = sqlc.narg(link_id))
+  AND (sqlc.narg(owner_id)::bigint IS NULL OR l.user_id = sqlc.narg(owner_id))
+  AND (@tag::text = '' OR @tag = ANY (l.tags))
+  AND c.ts >= @starts_at AND c.ts < @ends_at;
+
+-- name: CountVisitors :one
+-- A visitor has another hash on each day, so this adds up the days.
+SELECT count(DISTINCT c.visitor_hash)
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND (sqlc.narg(link_id)::bigint IS NULL OR l.id = sqlc.narg(link_id))
+  AND (sqlc.narg(owner_id)::bigint IS NULL OR l.user_id = sqlc.narg(owner_id))
+  AND (@tag::text = '' OR @tag = ANY (l.tags))
+  AND c.ts >= @starts_at AND c.ts < @ends_at
+  AND NOT c.is_bot;
+
+-- name: CountClicksOverTime :many
+-- Clicks per hour or day. starts holds the start of each, in order and from
+-- starts_at on. The position is that in starts, from 1; those without clicks
+-- are missing.
+SELECT width_bucket(c.ts, @starts::timestamptz[])::int AS position, count(*) AS clicks
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND (sqlc.narg(link_id)::bigint IS NULL OR l.id = sqlc.narg(link_id))
+  AND (sqlc.narg(owner_id)::bigint IS NULL OR l.user_id = sqlc.narg(owner_id))
+  AND (@tag::text = '' OR @tag = ANY (l.tags))
+  AND c.ts >= @starts_at AND c.ts < @ends_at
+  AND NOT c.is_bot
+GROUP BY position;
+
+-- name: CountClicksByValue :many
+-- Every breakdown at once: how many clicks each country, device and so on has.
+-- An unknown value is empty. For a link, the value is its slug.
+SELECT
+  CASE
+    WHEN GROUPING(c.country) = 0 THEN 'country'
+    WHEN GROUPING(c.device) = 0 THEN 'device'
+    WHEN GROUPING(c.browser) = 0 THEN 'browser'
+    WHEN GROUPING(c.os) = 0 THEN 'system'
+    WHEN GROUPING(c.referrer_domain) = 0 THEN 'site'
+    ELSE 'link'
+  END::text AS kind,
+  COALESCE(c.country, c.device, c.browser, c.os, c.referrer_domain, l.slug)::text AS value,
+  COALESCE(l.id, 0)::bigint AS link_id,
+  count(*) AS clicks
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND (sqlc.narg(link_id)::bigint IS NULL OR l.id = sqlc.narg(link_id))
+  AND (sqlc.narg(owner_id)::bigint IS NULL OR l.user_id = sqlc.narg(owner_id))
+  AND (@tag::text = '' OR @tag = ANY (l.tags))
+  AND c.ts >= @starts_at AND c.ts < @ends_at
+  AND NOT c.is_bot
+GROUP BY GROUPING SETS ((c.country), (c.device), (c.browser), (c.os), (c.referrer_domain), (l.id, l.slug));

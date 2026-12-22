@@ -60,6 +60,213 @@ func (q *Queries) AddClicks(ctx context.Context, arg AddClicksParams) error {
 	return err
 }
 
+const countClicks = `-- name: CountClicks :one
+SELECT count(*) FILTER (WHERE NOT c.is_bot) AS clicks,
+  count(*) FILTER (WHERE NOT c.is_bot AND c.is_qr) AS qr_clicks,
+  count(*) FILTER (WHERE c.is_bot) AS bots
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND ($1::bigint IS NULL OR l.id = $1)
+  AND ($2::bigint IS NULL OR l.user_id = $2)
+  AND ($3::text = '' OR $3 = ANY (l.tags))
+  AND c.ts >= $4 AND c.ts < $5
+`
+
+type CountClicksParams struct {
+	LinkID   *int64
+	OwnerID  *int64
+	Tag      string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+type CountClicksRow struct {
+	Clicks   int64
+	QrClicks int64
+	Bots     int64
+}
+
+// The clicks of one link, or of all links with an owner and a tag, and how many
+// by bots are left out. Deleted links never count. Whoever calls this and the
+// next three has checked who is asking. All four cover the same clicks if they
+// run in one transaction that sees one moment.
+func (q *Queries) CountClicks(ctx context.Context, arg CountClicksParams) (CountClicksRow, error) {
+	row := q.db.QueryRow(ctx, countClicks,
+		arg.LinkID,
+		arg.OwnerID,
+		arg.Tag,
+		arg.StartsAt,
+		arg.EndsAt,
+	)
+	var i CountClicksRow
+	err := row.Scan(&i.Clicks, &i.QrClicks, &i.Bots)
+	return i, err
+}
+
+const countClicksByValue = `-- name: CountClicksByValue :many
+SELECT
+  CASE
+    WHEN GROUPING(c.country) = 0 THEN 'country'
+    WHEN GROUPING(c.device) = 0 THEN 'device'
+    WHEN GROUPING(c.browser) = 0 THEN 'browser'
+    WHEN GROUPING(c.os) = 0 THEN 'system'
+    WHEN GROUPING(c.referrer_domain) = 0 THEN 'site'
+    ELSE 'link'
+  END::text AS kind,
+  COALESCE(c.country, c.device, c.browser, c.os, c.referrer_domain, l.slug)::text AS value,
+  COALESCE(l.id, 0)::bigint AS link_id,
+  count(*) AS clicks
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND ($1::bigint IS NULL OR l.id = $1)
+  AND ($2::bigint IS NULL OR l.user_id = $2)
+  AND ($3::text = '' OR $3 = ANY (l.tags))
+  AND c.ts >= $4 AND c.ts < $5
+  AND NOT c.is_bot
+GROUP BY GROUPING SETS ((c.country), (c.device), (c.browser), (c.os), (c.referrer_domain), (l.id, l.slug))
+`
+
+type CountClicksByValueParams struct {
+	LinkID   *int64
+	OwnerID  *int64
+	Tag      string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+type CountClicksByValueRow struct {
+	Kind   string
+	Value  string
+	LinkID int64
+	Clicks int64
+}
+
+// Every breakdown at once: how many clicks each country, device and so on has.
+// An unknown value is empty. For a link, the value is its slug.
+func (q *Queries) CountClicksByValue(ctx context.Context, arg CountClicksByValueParams) ([]CountClicksByValueRow, error) {
+	rows, err := q.db.Query(ctx, countClicksByValue,
+		arg.LinkID,
+		arg.OwnerID,
+		arg.Tag,
+		arg.StartsAt,
+		arg.EndsAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountClicksByValueRow
+	for rows.Next() {
+		var i CountClicksByValueRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Value,
+			&i.LinkID,
+			&i.Clicks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countClicksOverTime = `-- name: CountClicksOverTime :many
+SELECT width_bucket(c.ts, $1::timestamptz[])::int AS position, count(*) AS clicks
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND ($2::bigint IS NULL OR l.id = $2)
+  AND ($3::bigint IS NULL OR l.user_id = $3)
+  AND ($4::text = '' OR $4 = ANY (l.tags))
+  AND c.ts >= $5 AND c.ts < $6
+  AND NOT c.is_bot
+GROUP BY position
+`
+
+type CountClicksOverTimeParams struct {
+	Starts   []time.Time
+	LinkID   *int64
+	OwnerID  *int64
+	Tag      string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+type CountClicksOverTimeRow struct {
+	Position int32
+	Clicks   int64
+}
+
+// Clicks per hour or day. starts holds the start of each, in order and from
+// starts_at on. The position is that in starts, from 1; those without clicks
+// are missing.
+func (q *Queries) CountClicksOverTime(ctx context.Context, arg CountClicksOverTimeParams) ([]CountClicksOverTimeRow, error) {
+	rows, err := q.db.Query(ctx, countClicksOverTime,
+		arg.Starts,
+		arg.LinkID,
+		arg.OwnerID,
+		arg.Tag,
+		arg.StartsAt,
+		arg.EndsAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountClicksOverTimeRow
+	for rows.Next() {
+		var i CountClicksOverTimeRow
+		if err := rows.Scan(&i.Position, &i.Clicks); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countVisitors = `-- name: CountVisitors :one
+SELECT count(DISTINCT c.visitor_hash)
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+WHERE l.deleted_at IS NULL
+  AND ($1::bigint IS NULL OR l.id = $1)
+  AND ($2::bigint IS NULL OR l.user_id = $2)
+  AND ($3::text = '' OR $3 = ANY (l.tags))
+  AND c.ts >= $4 AND c.ts < $5
+  AND NOT c.is_bot
+`
+
+type CountVisitorsParams struct {
+	LinkID   *int64
+	OwnerID  *int64
+	Tag      string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+// A visitor has another hash on each day, so this adds up the days.
+func (q *Queries) CountVisitors(ctx context.Context, arg CountVisitorsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisitors,
+		arg.LinkID,
+		arg.OwnerID,
+		arg.Tag,
+		arg.StartsAt,
+		arg.EndsAt,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const lockLinks = `-- name: LockLinks :exec
 SELECT id FROM links WHERE id = ANY ($1::bigint[]) ORDER BY id FOR NO KEY UPDATE
 `

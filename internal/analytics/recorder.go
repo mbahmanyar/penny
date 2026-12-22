@@ -1,6 +1,6 @@
-// Package analytics records visits to short links. It keeps nothing that names
-// a visitor: addresses and browser names stay in memory, and only until the
-// recorder has read them.
+// Package analytics records visits to short links and works out the figures
+// about them. It keeps nothing that names a visitor: addresses and browser names
+// stay in memory, and only until the recorder has read them.
 package analytics
 
 import (
