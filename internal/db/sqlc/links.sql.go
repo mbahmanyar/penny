@@ -52,7 +52,7 @@ const createLink = `-- name: CreateLink :one
 INSERT INTO links (user_id, slug, destination, title, tags, utm, expires_at, fallback_url, password_hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (slug) DO NOTHING
-RETURNING id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason
+RETURNING id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason, click_count
 `
 
 type CreateLinkParams struct {
@@ -98,6 +98,7 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (Link, e
 		&i.HeldAt,
 		&i.HeldBy,
 		&i.HeldReason,
+		&i.ClickCount,
 	)
 	return i, err
 }
@@ -117,7 +118,7 @@ func (q *Queries) DeleteLink(ctx context.Context, arg DeleteLinkParams) error {
 }
 
 const getLink = `-- name: GetLink :one
-SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, l.held_at, l.held_by, l.held_reason, u.name AS owner_name, h.name AS holder_name
+SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, l.held_at, l.held_by, l.held_reason, l.click_count, u.name AS owner_name, h.name AS holder_name
 FROM links l
 JOIN users u ON u.id = l.user_id
 LEFT JOIN users h ON h.id = l.held_by
@@ -157,6 +158,7 @@ func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, e
 		&i.Link.HeldAt,
 		&i.Link.HeldBy,
 		&i.Link.HeldReason,
+		&i.Link.ClickCount,
 		&i.OwnerName,
 		&i.HolderName,
 	)
@@ -164,7 +166,7 @@ func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, e
 }
 
 const getLinkBySlug = `-- name: GetLinkBySlug :one
-SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason FROM links WHERE slug = $1 AND deleted_at IS NULL
+SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason, click_count FROM links WHERE slug = $1 AND deleted_at IS NULL
 `
 
 // For visitors. Everything else must check who is asking.
@@ -188,6 +190,7 @@ func (q *Queries) GetLinkBySlug(ctx context.Context, slug string) (Link, error) 
 		&i.HeldAt,
 		&i.HeldBy,
 		&i.HeldReason,
+		&i.ClickCount,
 	)
 	return i, err
 }
@@ -218,7 +221,7 @@ func (q *Queries) HoldLink(ctx context.Context, arg HoldLinkParams) error {
 }
 
 const listLinks = `-- name: ListLinks :many
-SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, l.held_at, l.held_by, l.held_reason, u.name AS owner_name
+SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, l.held_at, l.held_by, l.held_reason, l.click_count, u.name AS owner_name
 FROM links l
 JOIN users u ON u.id = l.user_id
 WHERE l.deleted_at IS NULL
@@ -236,6 +239,8 @@ ORDER BY
   CASE WHEN $6 = 'title-desc' THEN lower(l.title) END DESC,
   CASE WHEN $6 = 'oldest' THEN l.created_at END,
   CASE WHEN $6 = 'oldest' THEN l.id END,
+  CASE WHEN $6 = 'clicks' THEN l.click_count END DESC,
+  CASE WHEN $6 = 'clicks-asc' THEN l.click_count END,
   l.created_at DESC, l.id DESC
 LIMIT $8::bigint OFFSET $7::bigint
 `
@@ -293,6 +298,7 @@ func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]ListLin
 			&i.Link.HeldAt,
 			&i.Link.HeldBy,
 			&i.Link.HeldReason,
+			&i.Link.ClickCount,
 			&i.OwnerName,
 		); err != nil {
 			return nil, err
@@ -333,7 +339,7 @@ func (q *Queries) ListTags(ctx context.Context, ownerID *int64) ([]string, error
 }
 
 const lockLink = `-- name: LockLink :one
-SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason FROM links
+SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason, click_count FROM links
 WHERE id = $1 AND deleted_at IS NULL AND (user_id = $2 OR $3::boolean)
 FOR UPDATE
 `
@@ -364,8 +370,21 @@ func (q *Queries) LockLink(ctx context.Context, arg LockLinkParams) (Link, error
 		&i.HeldAt,
 		&i.HeldBy,
 		&i.HeldReason,
+		&i.ClickCount,
 	)
 	return i, err
+}
+
+const lockLinksOfUser = `-- name: LockLinksOfUser :exec
+SELECT id FROM links WHERE user_id = $1::bigint OR held_by = $1::bigint
+ORDER BY id FOR NO KEY UPDATE
+`
+
+// Every link that removing this user changes: their own, and those they held,
+// because DeleteUser empties held_by. The order is that of LockLinks.
+func (q *Queries) LockLinksOfUser(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, lockLinksOfUser, userID)
+	return err
 }
 
 const moveLinks = `-- name: MoveLinks :exec

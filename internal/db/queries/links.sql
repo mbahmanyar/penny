@@ -67,6 +67,8 @@ ORDER BY
   CASE WHEN @sort = 'title-desc' THEN lower(l.title) END DESC,
   CASE WHEN @sort = 'oldest' THEN l.created_at END,
   CASE WHEN @sort = 'oldest' THEN l.id END,
+  CASE WHEN @sort = 'clicks' THEN l.click_count END DESC,
+  CASE WHEN @sort = 'clicks-asc' THEN l.click_count END,
   l.created_at DESC, l.id DESC
 LIMIT @page_size::bigint OFFSET @skip::bigint;
 
@@ -89,6 +91,12 @@ SELECT DISTINCT unnest(tags)::text AS tag
 FROM links
 WHERE deleted_at IS NULL AND (sqlc.narg(owner_id)::bigint IS NULL OR user_id = sqlc.narg(owner_id))
 ORDER BY tag;
+
+-- name: LockLinksOfUser :exec
+-- Every link that removing this user changes: their own, and those they held,
+-- because DeleteUser empties held_by. The order is that of LockLinks.
+SELECT id FROM links WHERE user_id = @user_id::bigint OR held_by = @user_id::bigint
+ORDER BY id FOR NO KEY UPDATE;
 
 -- name: MoveLinks :exec
 -- Deleted links move as well, because their rows keep the slugs taken.

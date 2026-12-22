@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"penny/internal/attempts"
+	"penny/internal/db/sqlc"
 	"penny/internal/destination"
 )
 
@@ -68,54 +69,67 @@ func sign(hash, slug, stamp string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// Visit returns the address that a visitor of this slug is sent to, in the
-// order of checks of Follow, with one more before the destination: a link with
-// a password returns ErrLocked unless proof is valid for it.
-func (s *Service) Visit(ctx context.Context, slug, proof string) (string, error) {
-	row, address, err := s.lookUp(ctx, slug)
-	if err != nil || address != "" {
-		return address, err
+// Arrival is where a visit leads.
+type Arrival struct {
+	Address string
+	// LinkID is the link to count a click for. It is 0 for a fallback address,
+	// because only visits to a link's destination are counted.
+	LinkID int64
+}
+
+// arrive leads to the link's own destination.
+func arrive(row sqlc.Link) Arrival {
+	return Arrival{Address: destination.Final(row.Destination, row.Utm), LinkID: row.ID}
+}
+
+// Visit returns where a visitor of this slug is sent to, in the order of
+// checks of lookUp, with one more before the destination: a link with a password
+// returns ErrLocked unless proof is valid for it.
+func (s *Service) Visit(ctx context.Context, slug, proof string) (Arrival, error) {
+	row, fallback, err := s.lookUp(ctx, slug)
+	if err != nil || fallback != "" {
+		return Arrival{Address: fallback}, err
 	}
 	if row.PasswordHash != nil && !validProof(*row.PasswordHash, row.Slug, proof, s.now()) {
-		return "", ErrLocked
+		return Arrival{}, ErrLocked
 	}
-	return destination.Final(row.Destination, row.Utm), nil
+	return arrive(row), nil
 }
 
 // Unlock checks a link password. It runs the same checks as Visit first, so a
 // right password never opens a deleted, disabled or expired link. A right one
 // returns the destination and a proof for the visitor's browser; a link without
 // a password returns its destination and no proof.
-func (s *Service) Unlock(ctx context.Context, slug, password string, from netip.Addr) (string, Proof, error) {
-	row, address, err := s.lookUp(ctx, slug)
+func (s *Service) Unlock(ctx context.Context, slug, password string, from netip.Addr) (Arrival, Proof, error) {
+	row, fallback, err := s.lookUp(ctx, slug)
 	switch {
-	case err != nil || address != "":
-		return address, Proof{}, err
+	case err != nil || fallback != "":
+		return Arrival{Address: fallback}, Proof{}, err
 	case row.PasswordHash == nil:
-		return destination.Final(row.Destination, row.Utm), Proof{}, nil
+		return arrive(row), Proof{}, nil
 	case password == "":
-		return "", Proof{}, ErrEmptyPassword
+		return Arrival{}, Proof{}, ErrEmptyPassword
 	}
 
 	try, err := s.limiter.Reserve(attempts.Rule{
 		Key: "link " + strconv.FormatInt(row.ID, 10) + " " + attempts.AddressBlock(from), Limit: unlockLimit,
 	})
 	if err != nil {
-		return "", Proof{}, err
+		return Arrival{}, Proof{}, err
 	}
 	ok, err := s.hasher.Verify(ctx, *row.PasswordHash, password)
 	switch {
 	case err != nil:
 		try.Cancelled()
-		return "", Proof{}, err
+		return Arrival{}, Proof{}, err
 	case !ok:
 		try.Failed()
-		return "", Proof{}, ErrWrongPassword
+		return Arrival{}, Proof{}, ErrWrongPassword
 	}
 	// A right password does not clear the count: whoever knows it is not
 	// held back by it.
 	try.Succeeded()
-	return destination.Final(row.Destination, row.Utm), newProof(*row.PasswordHash, row.Slug, s.now()), nil
+	return arrive(row), newProof(*row.PasswordHash, row.Slug, s.now()), nil
 }
 
 // passwordProblem checks a new link password. Any characters are allowed, and

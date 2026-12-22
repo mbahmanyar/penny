@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/analytics"
 	"penny/internal/config"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -23,6 +24,10 @@ type Options struct {
 	BaseURL *url.URL
 	Users   *users.Service
 	Links   *links.Service
+	// Recorder counts visits to short links.
+	Recorder *analytics.Recorder
+	// Analytics reads what was counted.
+	Analytics *analytics.Service
 	// RootRedirect is where the bare domain leads. Empty means the dashboard.
 	RootRedirect string
 	// TimeZone is the instance time zone, in which times are shown.
@@ -41,6 +46,8 @@ type Server struct {
 	https       bool
 	users       *users.Service
 	links       *links.Service
+	recorder    *analytics.Recorder
+	analytics   *analytics.Service
 	root        string
 	zone        *time.Location
 	ping        func(context.Context) error
@@ -56,7 +63,8 @@ type Server struct {
 func New(o Options) (*Server, error) {
 	s := &Server{
 		baseURL: o.BaseURL, https: o.BaseURL.Scheme == "https",
-		users: o.Users, links: o.Links, root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
+		users: o.Users, links: o.Links, recorder: o.Recorder, analytics: o.Analytics,
+		root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	if s.zone == nil {
@@ -119,10 +127,13 @@ func (s *Server) routes() {
 
 	app := e.Group("/app", s.requireUser)
 	app.GET("", s.listLinks)
+	app.GET("/analytics", s.overview)
+	app.GET("/analytics.csv", s.overviewFile)
 	app.GET("/links/new", s.newLinkForm)
 	app.POST("/links", s.createLink)
 	app.POST("/links/preview", s.previewLink)
 	app.GET("/links/:id", s.showLink)
+	app.GET("/links/:id/clicks.csv", s.linkFile)
 	app.GET("/links/:id/qr", s.linkQR)
 	app.GET("/links/:id/edit", s.editLinkForm)
 	app.POST("/links/:id", s.editLink)

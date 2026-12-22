@@ -7,6 +7,7 @@ package sqlc
 import (
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"penny/internal/destination"
 )
 
@@ -17,6 +18,20 @@ type AuditLog struct {
 	Target *string
 	Source string
 	Ts     time.Time
+}
+
+type Click struct {
+	ID             pgtype.UUID
+	LinkID         int64
+	Ts             time.Time
+	Country        string
+	Device         string
+	Os             string
+	Browser        string
+	ReferrerDomain string
+	IsQr           bool
+	IsBot          bool
+	VisitorHash    []byte
 }
 
 type Link struct {
@@ -36,6 +51,7 @@ type Link struct {
 	HeldAt       *time.Time
 	HeldBy       *int64
 	HeldReason   string
+	ClickCount   int64
 }
 
 type PasswordToken struct {

@@ -23,6 +23,7 @@ type view struct {
 	Title   string
 	Narrow  bool
 	Visitor bool // for people who follow a short link: no way into the dashboard
+	Chart   bool // the page draws a chart, which needs uPlot
 	User    *users.User
 	Data    any
 }
@@ -87,7 +88,7 @@ func parseTemplates(assets *assets, shortAddress func(string) string, zone *time
 		"zone":   zone.String,
 		"status": func(l links.Link) string { return l.Status(time.Now()) },
 	}).
-		ParseFS(templateFiles, "templates/layout.html", "templates/partials.html")
+		ParseFS(templateFiles, "templates/layout.html", "templates/partials.html", "templates/figures.html")
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +99,7 @@ func parseTemplates(assets *assets, shortAddress func(string) string, zone *time
 	pages := make(map[string]*template.Template)
 	for _, entry := range names {
 		name := entry.Name()
-		if name == "layout.html" || name == "partials.html" {
+		if name == "layout.html" || name == "partials.html" || name == "figures.html" {
 			continue
 		}
 		page, err := base.Clone()

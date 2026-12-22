@@ -76,6 +76,12 @@ func (s *Service) RemoveUser(ctx context.Context, actor User, id int64) error {
 		}
 		// The lock on the user's row makes a link that is being created right now
 		// either finish first, and move too, or fail.
+		//
+		// Locking the links first, in the order that batches of clicks use, keeps
+		// the removal and a batch from blocking each other for good.
+		if err := q.LockLinksOfUser(ctx, id); err != nil {
+			return err
+		}
 		if err := q.MoveLinks(ctx, sqlc.MoveLinksParams{FromID: id, ToID: actor.ID}); err != nil {
 			return err
 		}

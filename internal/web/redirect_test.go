@@ -115,7 +115,7 @@ func TestUnusualDestinations(t *testing.T) {
 		if got := body(t, preview); got != `<span class="wrap">`+htmlEscape(e.Want)+`</span>` {
 			t.Errorf("%s: the preview shows %s", e.Address, got)
 		}
-		if _, err := s.pool.Exec(t.Context(), "DELETE FROM links"); err != nil {
+		if _, err := s.pool.Exec(t.Context(), "TRUNCATE links, clicks"); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -21,8 +21,9 @@ answers on that host only. Short links answer on every host that reaches the ser
 Penny limits failed logins per visitor address. Behind a proxy, every request comes from the proxy, so Penny must read the visitor's
 address from a header. Anyone can send such a header, so Penny believes it only from the addresses in `TRUSTED_PROXIES`.
 
-- **Set too narrowly or not at all**: all visitors share one limit, so a stranger could stop everyone from logging in. Penny logs a
-  warning when it sees a forwarding header that it does not use.
+- **Set too narrowly or not at all**: all visitors share one limit, so a stranger could stop everyone from logging in. Unique
+  visitors are far too low, and countries are missing or wrong. Penny logs a warning when it sees a forwarding header that it does
+  not use.
 - **Set too widely**: visitors could fake their address. List only the ranges that your proxy or CDN connects from.
 
 ## Supplied Caddy
@@ -162,15 +163,112 @@ Allow only those ranges in the firewall here too.
 
 ## CDN settings to check
 
-- **Caching**: off for everything except `/static`. A cached page could show old data, or someone else's.
+- **Caching**: off for everything except `/static`. A cached page could show old data, or someone else's. A short link that the
+  CDN answers from its cache never reaches Penny, so its clicks are not counted and a new destination has no effect. Penny tells
+  CDNs not to cache, so add no rule that overrides this.
 - **Browser challenges**: off for short links. They break link previews and programs.
 - **HTTPS to the server**: on, with the certificate checked. Cloudflare calls this "Full (strict)".
+
+## Visitors' countries
+
+Penny takes a visitor's country from a header that your CDN sets, or else looks up the visitor's address in a GeoLite2 database.
+With neither, the country is "Unknown", and everything else works. The country is noted when the click happens, so setting this up
+later does not change earlier clicks.
+
+### From Cloudflare
+
+With `PROXY_PROVIDER=cloudflare`, Penny reads the `CF-IPCountry` header. Turn it on at Cloudflare with the Managed Transform "Add
+visitor location headers" (recommended), or else with **Network > IP Geolocation**. Do not count on it being on already: without
+Cloudflare setting it, a visitor might be able to send a country of their own.
+
+### From another CDN or proxy
+
+Name its header with the two-letter country code:
+
+```sh
+COUNTRY_HEADER=X-Country-Code
+```
+
+Set it only if the CDN or proxy sets this header itself on every request; otherwise visitors could choose their own country. Like
+the visitor's address, the header counts only from `TRUSTED_PROXIES`, so it needs the proxy settings above.
+
+### From a GeoLite2 database
+
+The free GeoLite2 Country database comes from MaxMind. Behind a proxy or CDN, the lookup also needs the proxy settings above, or
+Penny looks up the proxy's address.
+
+1. [Sign up for GeoLite](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/) for free, then create a license key. Read
+   the current terms there. They require you to credit MaxMind, for example with "This product includes GeoLite Data created by
+   MaxMind, available from https://www.maxmind.com". Penny's pages do not show this, so decide where to give it.
+2. On the server, create the file `~/geoipupdate.env` with an editor. It is outside Penny's folder, and the key never appears in
+   your shell history.
+
+   ```sh
+   GEOIPUPDATE_ACCOUNT_ID=YOUR_ACCOUNT_ID
+   GEOIPUPDATE_LICENSE_KEY=YOUR_LICENSE_KEY
+   GEOIPUPDATE_EDITION_IDS=GeoLite2-Country
+   ```
+
+   Keep it to yourself with `chmod 600 ~/geoipupdate.env`.
+3. In Penny's folder, download the database with MaxMind's `geoipupdate` image. It runs once and exits.
+
+   ```sh
+   docker run --rm --env-file ~/geoipupdate.env -v "$PWD/geoip:/usr/share/GeoIP" ghcr.io/maxmind/geoipupdate
+   ```
+
+4. Penny runs as user 10001, so everyone must be able to read the file. Check with `ls -l geoip`. If the line of the file does not
+   start with `-rw-r--r--`, run `sudo chmod 644 geoip/GeoLite2-Country.mmdb`, and look again after later downloads.
+5. In `.env`, add:
+
+   ```sh
+   GEOIP_DB_PATH=/geoip/GeoLite2-Country.mmdb
+   ```
+
+6. Run `docker compose up -d --wait`, which starts Penny again with the new setting. If `docker compose logs app` has a warning
+   about `GEOIP_DB_PATH`, Penny cannot use the file, and the warning says why.
+
+**Updating**: run the command of step 3 again, then `docker compose restart app`, because Penny reads the file only when it starts.
+Schedule both, for example once a week. MaxMind allows at most 30 downloads a day, and requires old databases to be deleted within
+30 days of a new release. So update at least every 30 days, and delete any copies of older files.
+
+### The database on Dokploy
+
+Dokploy empties the repository folder on each deployment, so keep the file outside it. Its File Mounts hold text, so they do not
+suit this file. We have not tried these steps on a Dokploy server, so check each one.
+
+1. Get a license key and create `~/geoipupdate.env` as in steps 1 and 2 above.
+2. In the service's **Environment** tab, add these settings, and deploy:
+
+   ```sh
+   GEOIP_DB_PATH=/geoip/GeoLite2-Country.mmdb
+   GEOIP_DIR=../files/geoip
+   ```
+
+3. Find the folder on the server that the app sees as `/geoip`. `docker ps` lists the names of the containers.
+
+   ```sh
+   docker inspect -f '{{range .Mounts}}{{if eq .Destination "/geoip"}}{{.Source}}{{end}}{{end}}' NAME_OF_THE_APP_CONTAINER
+   ```
+
+4. Download the database into that folder, check that everyone can read it as in step 4 above, and restart the app:
+
+   ```sh
+   docker run --rm --env-file ~/geoipupdate.env -v "THE_FOLDER_FROM_STEP_3:/usr/share/GeoIP" ghcr.io/maxmind/geoipupdate
+   docker restart NAME_OF_THE_APP_CONTAINER
+   ```
+
+5. Deploy once more. Check that the file is still in the folder, and that the log of `app` has no warning about `GEOIP_DB_PATH`.
+
+To update, repeat step 4.
 
 ## Time zone
 
 Set `TIMEZONE` in `.env` to the time zone that your team works in, such as `Europe/Berlin`, before anyone sets an expiry. Expiry
-times are entered and shown in it, and it defaults to UTC. Changing it later does not move existing expiries: they stay at the
-same moment and are shown in the new time zone.
+times are entered and shown in it, days and hours in the click figures begin by it, and it defaults to UTC.
+
+Changing it later does not move existing expiries: they stay at the same moment and are shown in the new time zone. Past clicks
+keep their moment too, but are grouped into the new days and hours. So the figures of a day can differ from what you saw before,
+and unique visitors of earlier days may change slightly.
 
 ## Changing the domain
 
@@ -184,6 +282,26 @@ CDN. This matters most for anything printed. The dashboard does not open on the 
 
 The supplied Caddy answers only for `BASE_URL`. To keep an old domain, add it to the line with the address in `Caddyfile`, after a
 comma: `{$BASE_URL}, https://old.example.com {`.
+
+## Deleting old clicks
+
+Penny keeps clicks until you delete them. Deleting cannot be undone, so back up the database first. In Penny's folder, run:
+
+```sh
+docker compose exec -T postgres pg_dump -U penny -d penny -Fc > penny-before-cleanup.dump
+```
+
+The backup holds all of Penny's data, including password hashes: keep it private, and delete it when you no longer need it. Then
+delete the old clicks, here those older than 12 months:
+
+```sh
+docker compose exec postgres psql -U penny -d penny -c "DELETE FROM clicks WHERE ts < now() - interval '12 months'"
+```
+
+The figures and CSV files no longer hold these clicks. The total in the "Clicks" column of the list stays as it is.
+
+On Dokploy, start the two commands with `docker exec NAME_OF_THE_DATABASE_CONTAINER` instead of `docker compose exec -T postgres`
+and `docker compose exec postgres`.
 
 ## Check that it works
 

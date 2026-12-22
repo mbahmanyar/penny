@@ -3,6 +3,7 @@ package web
 import (
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -47,6 +48,38 @@ func TestOnlyPublicRoutesAnswerOnOtherHosts(t *testing.T) {
 				t.Errorf("%s on %s: leads to the dashboard", r.Path, host)
 			}
 		}
+	}
+}
+
+// Everything under /app is for people who are signed in. Without a session, it
+// leads to the login page and sends nothing else.
+func TestDashboardRoutesNeedASession(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	s.addLink(admin, map[string][]string{"slug": {"sale"}})
+	missing := map[string]bool{"/app/analytics": true, "/app/analytics.csv": true, "/app/links/:id/clicks.csv": true}
+	for _, r := range s.engine.Routes() {
+		if r.Path != "/app" && !strings.HasPrefix(r.Path, "/app/") {
+			continue
+		}
+		delete(missing, r.Path)
+		path := strings.ReplaceAll(r.Path, ":id", "1")
+		req := s.postRequest(path, nil)
+		req.Method = r.Method
+		res := s.do(req)
+		to := "/login"
+		if r.Method == http.MethodGet {
+			to += "?next=" + url.QueryEscape(path)
+		}
+		wantRedirect(t, r.Method+" "+r.Path, res, to)
+		if got := res.Header.Get("Content-Disposition"); got != "" {
+			t.Errorf("%s %s: sends a file: %q", r.Method, r.Path, got)
+		}
+		if strings.Contains(body(t, res), "sale") {
+			t.Errorf("%s %s: shows a link", r.Method, r.Path)
+		}
+	}
+	if len(missing) > 0 {
+		t.Errorf("these routes are not there: %v", missing)
 	}
 }
 

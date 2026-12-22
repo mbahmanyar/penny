@@ -1,11 +1,14 @@
 package db_test
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"penny/internal/db"
 	"penny/internal/db/dbtest"
@@ -284,5 +287,130 @@ func TestHoldConstraints(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT held_at IS NOT NULL AND held_by IS NULL AND held_reason = repeat('a', 200)
 		FROM links WHERE slug = 'a1a'`).Scan(&kept); err != nil || !kept {
 		t.Errorf("removing the holder lost the hold, %v", err)
+	}
+}
+
+func TestClicksArriveWithExistingLinks(t *testing.T) {
+	pool := dbtest.Empty(t)
+	files := fstest.MapFS{}
+	for _, name := range []string{"0001_foundation.up.sql", "0002_links.up.sql", "0003_expiry_password.up.sql", "0004_link_holds.up.sql"} {
+		data, err := os.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	if err := db.MigrateFrom(pool, files); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"INSERT INTO users (email, name, role, password_hash) VALUES ('a@example.com', 'A', 'admin', 'x')",
+		"INSERT INTO links (user_id, slug, destination, tags) VALUES (1, 'old', 'https://example.com', '{spring}')",
+		`INSERT INTO links (user_id, slug, destination, tags, disabled_at, held_at, held_by, held_reason)
+			VALUES (1, 'held', 'https://example.com', '{spring}', now(), now(), 1, 'why')`,
+		"INSERT INTO links (user_id, slug, destination, tags, deleted_at) VALUES (1, 'gone', 'https://example.com', '{spring}', now())",
+	} {
+		if _, err := pool.Exec(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const links = "SELECT string_agg((to_jsonb(l) - 'click_count')::text, ' ' ORDER BY id) FROM links l"
+	var before, after string
+	if err := pool.QueryRow(t.Context(), links).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(t.Context(), links).Scan(&after); err != nil || after != before {
+		t.Errorf("the existing links changed, %v; before and after:\n%s\n%s", err, before, after)
+	}
+	var zero bool
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) = 3 AND bool_and(click_count = 0)
+		AND NOT EXISTS (SELECT 1 FROM clicks) FROM links`).Scan(&zero); err != nil || !zero {
+		t.Errorf("an existing link does not start at 0 clicks, %v", err)
+	}
+}
+
+func TestClickConstraints(t *testing.T) {
+	pool := dbtest.Pool(t)
+	exec := func(query string, args ...any) error {
+		_, err := pool.Exec(t.Context(), query, args...)
+		return err
+	}
+	for _, query := range []string{
+		"INSERT INTO users (email, name, role) VALUES ('a@example.com', 'A', 'user')",
+		"INSERT INTO links (user_id, slug, destination) VALUES (1, 'sale', 'https://example.com')",
+	} {
+		if err := exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Each case changes one value of a click that is accepted.
+	insert := func(column string, value any) error {
+		click := map[string]any{
+			"id": nil, "link_id": 1, "ts": time.Now(), "country": "DE", "device": "mobile", "os": "Android", "browser": "Chrome",
+			"referrer_domain": "example.org", "is_qr": false, "is_bot": false, "visitor_hash": make([]byte, 16),
+		}
+		click[column] = value
+		return exec(`INSERT INTO clicks (id, link_id, ts, country, device, os, browser, referrer_domain, is_qr, is_bot, visitor_hash)
+			VALUES (COALESCE($1, gen_random_uuid()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			click["id"], click["link_id"], click["ts"], click["country"], click["device"], click["os"], click["browser"],
+			click["referrer_domain"], click["is_qr"], click["is_bot"], click["visitor_hash"])
+	}
+	for _, tc := range []struct {
+		column string
+		value  any
+	}{
+		{"country", ""}, {"device", "desktop"}, {"device", "tablet"}, {"device", ""}, {"os", ""}, {"browser", ""},
+		{"referrer_domain", ""}, {"referrer_domain", strings.Repeat("a", 253)}, {"is_qr", true}, {"is_bot", true},
+	} {
+		if err := insert(tc.column, tc.value); err != nil {
+			t.Errorf("%s %v was refused: %v", tc.column, tc.value, err)
+		}
+	}
+	const taken = "00000000-0000-4000-8000-000000000001"
+	if err := insert("id", taken); err != nil {
+		t.Fatal(err)
+	}
+	const check, null = "23514", "23502"
+	for name, tc := range map[string]struct {
+		column string
+		value  any
+		code   string
+	}{
+		"ID used before":         {"id", taken, "23505"},
+		"unknown link":           {"link_id", 99, "23503"},
+		"lowercase country":      {"country", "de", check},
+		"country of 1 letter":    {"country", "D", check},
+		"country of 3 letters":   {"country", "DEU", check},
+		"country with a digit":   {"country", "T1", check},
+		"unknown device":         {"device", "tv", check},
+		"uppercase device":       {"device", "Mobile", check},
+		"referring site of 254":  {"referrer_domain", strings.Repeat("a", 254), check},
+		"visitor mark of 15":     {"visitor_hash", make([]byte, 15), check},
+		"visitor mark of 17":     {"visitor_hash", make([]byte, 17), check},
+		"empty visitor mark":     {"visitor_hash", []byte{}, check},
+		"no link":                {"link_id", nil, null},
+		"no time":                {"ts", nil, null},
+		"no country":             {"country", nil, null},
+		"no device":              {"device", nil, null},
+		"no system":              {"os", nil, null},
+		"no browser":             {"browser", nil, null},
+		"no referring site":      {"referrer_domain", nil, null},
+		"nothing about a scan":   {"is_qr", nil, null},
+		"nothing about a bot":    {"is_bot", nil, null},
+		"no visitor mark at all": {"visitor_hash", nil, null},
+	} {
+		var pgErr *pgconn.PgError
+		if err := insert(tc.column, tc.value); !errors.As(err, &pgErr) || pgErr.Code != tc.code {
+			t.Errorf("%s: %v, want code %s", name, err, tc.code)
+		}
+	}
+	if err := exec("UPDATE links SET click_count = -1"); err == nil {
+		t.Error("a click count below 0 was accepted")
+	}
+	if err := exec("DELETE FROM links"); err == nil {
+		t.Error("a link with clicks was deleted")
 	}
 }

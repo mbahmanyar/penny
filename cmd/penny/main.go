@@ -16,6 +16,7 @@ import (
 	// The Alpine image has no time zone data, and TIMEZONE needs it.
 	_ "time/tzdata"
 
+	"penny/internal/analytics"
 	"penny/internal/config"
 	"penny/internal/db"
 	"penny/internal/links"
@@ -25,7 +26,9 @@ import (
 
 const (
 	databaseWait = 30 * time.Second
+	// Both waits together must fit in stop_grace_period in compose.yaml.
 	shutdownWait = 10 * time.Second
+	recorderWait = 5 * time.Second
 )
 
 func main() {
@@ -79,8 +82,18 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 	if err != nil {
 		return err
 	}
+	recorder := analytics.NewRecorder(pool, cfg.BaseURL.Hostname(), cfg.TimeZone,
+		analytics.OpenCountries(cfg.CountryDBPath, logger), logger)
+	// Runs once the server has stopped or failed, and before the pool is closed.
+	defer func() {
+		stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), recorderWait)
+		defer cancel()
+		recorder.Stop(stopping)
+	}()
+	linkService := links.NewService(pool, cfg.BaseURL.Hostname(), cfg.TimeZone)
 	handler, err := web.New(web.Options{
-		BaseURL: cfg.BaseURL, Users: service, Links: links.NewService(pool, cfg.BaseURL.Hostname(), cfg.TimeZone),
+		BaseURL: cfg.BaseURL, Users: service, Links: linkService, Recorder: recorder,
+		Analytics:    analytics.NewService(pool, linkService, cfg.TimeZone),
 		RootRedirect: cfg.RootRedirect, TimeZone: cfg.TimeZone, Ping: pool.Ping, Log: logger,
 		Proxy: cfg.Proxy, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
 	})

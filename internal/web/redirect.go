@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/analytics"
 	"penny/internal/attempts"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -25,12 +26,28 @@ func (s *Server) followLink(c *gin.Context) {
 	if cookie, err := c.Request.Cookie(s.unlockCookieName(c.Param("slug"))); err == nil {
 		proof = cookie.Value
 	}
-	address, err := s.links.Visit(ctx, c.Param("slug"), proof)
+	arrival, err := s.links.Visit(ctx, c.Param("slug"), proof)
 	if err == nil {
-		s.sendAway(c, http.StatusFound, address)
+		s.sendAway(c, http.StatusFound, arrival.Address)
+		s.countVisit(c, arrival)
 		return
 	}
 	s.visitFailed(c, err)
+}
+
+// countVisit hands over a visit to be recorded. Call it after the redirect is
+// written. It never waits, and keeps nothing of the request.
+func (s *Server) countVisit(c *gin.Context, arrival links.Arrival) {
+	if arrival.LinkID == 0 || c.Request.Method == http.MethodHead {
+		return
+	}
+	address, _ := s.visitorAddress(c)
+	src := c.Request.URL.Query()["src"]
+	s.recorder.Record(analytics.Visit{
+		Time: time.Now(), LinkID: arrival.LinkID, Address: address, BrowserName: c.Request.UserAgent(),
+		Referrer: c.Request.Referer(), Country: s.visitorCountry(c), Host: c.Request.Host,
+		QR: len(src) == 1 && src[0] == "qr",
+	})
 }
 
 // unlockWait covers the lookup and a password check that may wait for a slot.
@@ -43,14 +60,15 @@ func (s *Server) unlockLink(c *gin.Context) {
 	// PostFormValue ignores the query, so a malformed one cannot stop the link.
 	password := c.Request.PostFormValue("password")
 	from, _ := s.visitorAddress(c)
-	address, proof, err := s.links.Unlock(ctx, c.Param("slug"), password, from)
+	arrival, proof, err := s.links.Unlock(ctx, c.Param("slug"), password, from)
 	var limit attempts.TooManyAttempts
 	switch {
 	case err == nil:
 		if proof.Value != "" {
 			s.setUnlockCookie(c, c.Param("slug"), proof)
 		}
-		s.sendAway(c, http.StatusSeeOther, address)
+		s.sendAway(c, http.StatusSeeOther, arrival.Address)
+		s.countVisit(c, arrival)
 	case errors.As(err, &limit):
 		s.passwordPage(c, http.StatusTooManyRequests, form{Notice: tooMany(c, limit)})
 	case errors.Is(err, links.ErrWrongPassword):

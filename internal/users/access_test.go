@@ -1,9 +1,11 @@
 package users
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
+	"time"
 )
 
 func asUser(u User) UserInput { return UserInput{Name: u.Name, Email: u.Email, Role: RoleUser} }
@@ -214,5 +216,58 @@ func TestLinkCreatedDuringRemoval(t *testing.T) {
 		if n := count(t, s, "SELECT count(*) FROM links WHERE user_id = $1", admin.ID); n != want {
 			t.Errorf("run %d: the admin has %d links, want %d", i, n, want)
 		}
+	}
+}
+
+// Batches of clicks lock links in the order of their IDs. Removal must do the
+// same with every link it changes, or the two could block each other for good.
+func TestRemovalLocksLinksInOrder(t *testing.T) {
+	s, admin := withAdmin(t)
+	u := addUser(t, s, "a@example.com", RoleAdmin)
+	addLink(t, s, admin, "held")   // link 1
+	addLink(t, s, u, "owned")      // link 2
+	addLink(t, s, admin, "others") // link 3
+	// The update also puts link 1 behind link 2 in the table.
+	if _, err := s.pool.Exec(t.Context(), `UPDATE links SET disabled_at = now(), held_at = now(), held_by = $1
+		WHERE id = 1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	locked := func(id int) bool {
+		return count(t, s, `SELECT count(*) FROM (SELECT 1 FROM links WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED) free`, id) == 0
+	}
+
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "SELECT id FROM links WHERE id = 2 FOR NO KEY UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	removed := make(chan error, 1)
+	go func() { removed <- s.RemoveUser(t.Context(), admin, u.ID) }()
+
+	// While it waits for link 2, it must already have link 1.
+	const waiting = `SELECT count(*) FROM pg_stat_activity
+		WHERE datname = current_database() AND wait_event_type = 'Lock'`
+	for deadline := time.Now().Add(10 * time.Second); count(t, s, waiting) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the removal does not wait for link 2")
+		}
+	}
+	if !locked(1) {
+		t.Error("the removal waits for link 2 without having locked link 1, which the user held")
+	}
+	if locked(3) {
+		t.Error("the removal locked a link that it does not change")
+	}
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-removed; err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM links WHERE user_id = $1 AND held_by IS NULL", admin.ID); n != 3 {
+		t.Errorf("%d links belong to the admin without a holder, want 3", n)
 	}
 }

@@ -87,7 +87,7 @@ code { font-family: var(--mono); font-size: 0.9em; }
 }
 .brand { font-weight: 700; text-decoration: none; }
 .brand img { display: block; height: 2rem; max-width: 12rem; }
-.bar nav { display: flex; gap: var(--s4); }
+.bar nav { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }
 .bar-end { display: flex; align-items: center; gap: var(--s4); margin-left: auto; font-size: var(--small); }
 .bar-end span { color: var(--muted); overflow-wrap: anywhere; }
 
@@ -203,15 +203,33 @@ td.long { overflow-wrap: anywhere; }
 time { white-space: nowrap; }
 .wrap { overflow-wrap: anywhere; }
 .clip { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.row-actions { display: flex; align-items: baseline; gap: 0 var(--s3); }
+.row-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); }
+.count { text-align: right; font-variant-numeric: tabular-nums; }
+.phone { display: none; } /* what the head of a column says, where the heads are hidden */
 a.badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s3); margin-top: var(--s4); }
+
+/* A table gives a column that may break anywhere as little as one letter. These
+   keep room for ordinary words in the names and tags of the list of links, so
+   that the destination, which is clipped, gives way. */
+.link-list td:first-child::after, .link-list td:has(> a.badge)::after { content: ""; display: block; width: 7rem; }
+.link-list td:first-child::after { width: 8rem; }
 
 @media (max-width: 40rem) {
   thead { position: absolute; left: -999rem; }
   table, tbody { display: block; }
   tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
   td { display: block; padding: var(--s1) 0; border: 0; }
+}
+
+/* The list of links has more columns, so it needs a wider screen to be a table. */
+@media (max-width: 60rem) {
+  .link-list thead { position: absolute; left: -999rem; }
+  table.link-list, .link-list tbody { display: block; }
+  .link-list tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+  .link-list td { display: block; padding: var(--s1) 0; border: 0; }
+  .link-list .count { text-align: left; }
+  .link-list .phone { display: inline; }
 }
 
 .short { max-width: 27rem; }
@@ -227,3 +245,36 @@ img.qr { display: block; width: 16rem; max-width: 100%; height: auto; margin-bot
 @media (max-width: 30rem) { .facts { grid-template-columns: 1fr; } .facts dd { margin-bottom: var(--s2); } }
 .check { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s4); }
 .check input { width: 1.25rem; height: 1.25rem; margin: 0; }
+
+/* Figures */
+.card h3 { margin: var(--s5) 0 var(--s2); font-size: 1rem; }
+/* Fields start at the top, so that a message under one does not move the others. */
+.filters.range { align-items: start; }
+.range .field { flex-basis: 12rem; }
+/* As far down as the label of a field. */
+.range .button { margin-top: calc(1.5rem + var(--s1)); }
+/* Up to this width the button has a row of its own. */
+@media (max-width: 48rem) { .range .button { flex-basis: 100%; margin-top: 0; } }
+.totals { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); margin: var(--s3) 0 var(--s2); }
+.totals dt { color: var(--muted); font-size: var(--small); }
+.totals dd { margin: 0; font-size: var(--large); font-weight: 700; }
+.chart { min-width: 0; overflow: hidden; }
+.chart-reading { min-height: 1.5em; margin: var(--s1) 0 0; color: var(--muted); font-size: var(--small); }
+.table summary { padding: var(--s2) 0; font-weight: 600; cursor: pointer; }
+/* Two narrow columns stay a table on a phone. */
+table.numbers { display: table; }
+.numbers thead { position: static; }
+.numbers tbody { display: table-row-group; }
+.numbers tr { display: table-row; padding: 0; border: 0; }
+.numbers th, .numbers td { display: table-cell; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
+.numbers tbody th { color: var(--text); font-size: 1rem; font-weight: 400; }
+.numbers th:last-child, .numbers td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 0 var(--s5); }
+.breakdowns > * { min-width: 0; }
+.breakdowns > .whole { grid-column: 1 / -1; }
+.shares { margin: 0; padding: 0; list-style: none; }
+.shares li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s3); margin-bottom: var(--s3); }
+.share-name { min-width: 0; overflow-wrap: anywhere; }
+.share-number { margin-left: auto; color: var(--muted); font-size: var(--small); white-space: nowrap; }
+svg.share { flex-basis: 100%; width: 100%; height: 0.5rem; margin-top: var(--s1); background: var(--line); }
+svg.share rect { fill: var(--accent); }
