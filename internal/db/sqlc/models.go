@@ -33,6 +33,9 @@ type Link struct {
 	ExpiresAt    *time.Time
 	FallbackUrl  string
 	PasswordHash *string
+	HeldAt       *time.Time
+	HeldBy       *int64
+	HeldReason   string
 }
 
 type PasswordToken struct {

@@ -10,9 +10,11 @@ RETURNING *;
 SELECT * FROM links WHERE slug = @slug AND deleted_at IS NULL;
 
 -- name: GetLink :one
-SELECT sqlc.embed(l), u.name AS owner_name
+-- holder_name is null when the link is not held, or its holder was removed.
+SELECT sqlc.embed(l), u.name AS owner_name, h.name AS holder_name
 FROM links l
 JOIN users u ON u.id = l.user_id
+LEFT JOIN users h ON h.id = l.held_by
 WHERE l.id = @id AND l.deleted_at IS NULL AND (l.user_id = @actor_id OR @is_admin::boolean);
 
 -- name: LockLink :one
@@ -31,7 +33,15 @@ WHERE id = @id;
 UPDATE links SET password_hash = sqlc.narg(password_hash) WHERE id = @id;
 
 -- name: SetLinkDisabled :exec
-UPDATE links SET disabled_at = sqlc.narg(disabled_at) WHERE id = @id;
+-- Switching a link on or off also ends any hold.
+UPDATE links SET disabled_at = sqlc.narg(disabled_at), held_at = NULL, held_by = NULL, held_reason = '' WHERE id = @id;
+
+-- name: HoldLink :exec
+-- An admin switches off someone else's link. A link that was already off keeps
+-- the time it went off.
+UPDATE links SET held_at = @held_at::timestamptz, held_by = @held_by, held_reason = @held_reason,
+  disabled_at = COALESCE(disabled_at, @held_at::timestamptz)
+WHERE id = @id;
 
 -- name: DeleteLink :exec
 UPDATE links SET deleted_at = @deleted_at::timestamptz WHERE id = @id;

@@ -205,3 +205,84 @@ func TestExpiryAndPasswordConstraints(t *testing.T) {
 		}
 	}
 }
+
+func TestHoldsArriveWithExistingLinks(t *testing.T) {
+	pool := dbtest.Empty(t)
+	files := fstest.MapFS{}
+	for _, name := range []string{"0001_foundation.up.sql", "0002_links.up.sql", "0003_expiry_password.up.sql"} {
+		data, err := os.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	if err := db.MigrateFrom(pool, files); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"INSERT INTO users (email, name, role, password_hash) VALUES ('a@example.com', 'A', 'admin', 'x')",
+		"INSERT INTO links (user_id, slug, destination) VALUES (1, 'old', 'https://example.com')",
+		"INSERT INTO links (user_id, slug, destination, disabled_at) VALUES (1, 'off', 'https://example.com', now())",
+	} {
+		if _, err := pool.Exec(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Migrate(pool); err != nil {
+		t.Fatal(err)
+	}
+	var unheld bool
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) = 2 AND bool_and(held_at IS NULL AND held_by IS NULL
+		AND held_reason = '') FROM links`).Scan(&unheld); err != nil || !unheld {
+		t.Errorf("an existing link got a hold, %v", err)
+	}
+}
+
+func TestHoldConstraints(t *testing.T) {
+	pool := dbtest.Pool(t)
+	exec := func(query string, args ...any) error {
+		_, err := pool.Exec(t.Context(), query, args...)
+		return err
+	}
+	for _, query := range []string{
+		"INSERT INTO users (email, name, role) VALUES ('a@example.com', 'A', 'user')",
+		"INSERT INTO users (email, name, role) VALUES ('b@example.com', 'B', 'admin')",
+	} {
+		if err := exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert := `INSERT INTO links (user_id, slug, destination, disabled_at, held_at, held_by, held_reason)
+		VALUES (1, $1, 'https://example.com', $2, $3, $4, $5)`
+	now := time.Now()
+	for name, args := range map[string][]any{
+		"held with a reason of 200": {"a1a", now, now, 2, strings.Repeat("a", 200)},
+		"held without a reason":     {"a2a", now, now, 2, ""},
+		"held by nobody":            {"a3a", now, now, nil, ""},
+		"off without a hold":        {"a4a", now, nil, nil, ""},
+	} {
+		if err := exec(insert, args...); err != nil {
+			t.Errorf("%s was refused: %v", name, err)
+		}
+	}
+	for name, args := range map[string][]any{
+		"held but on":            {"b1b", nil, now, 2, ""},
+		"holder without a hold":  {"b2b", now, nil, 2, ""},
+		"reason without a hold":  {"b3b", now, nil, nil, "why"},
+		"reason of 201":          {"b4b", now, now, 2, strings.Repeat("a", 201)},
+		"no reason at all":       {"b5b", now, now, 2, nil},
+		"holder who is not here": {"b6b", now, now, 99, ""},
+	} {
+		if err := exec(insert, args...); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if err := exec("DELETE FROM users WHERE id = 2"); err != nil {
+		t.Fatal(err)
+	}
+	var kept bool
+	if err := pool.QueryRow(t.Context(), `SELECT held_at IS NOT NULL AND held_by IS NULL AND held_reason = repeat('a', 200)
+		FROM links WHERE slug = 'a1a'`).Scan(&kept); err != nil || !kept {
+		t.Errorf("removing the holder lost the hold, %v", err)
+	}
+}

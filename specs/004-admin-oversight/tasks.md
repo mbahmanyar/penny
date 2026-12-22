@@ -21,8 +21,8 @@ asked for and US1's pages build on its "may change" flags.
 
 **Purpose**: Start from 003, merged (research.md R8).
 
-- [ ] T001 Have the `git-flow` subagent create `feature/004-admin-oversight` from `dev` once 003 is merged there, and commit `docs/prd.md` and `specs/004-admin-oversight/` as the first commit. Check with `git log dev` that the 003 commits are on `dev` first
-- [ ] T002 Run the full test suite and `golangci-lint` on the new branch and see them pass before changing anything
+- [X] T001 Have the `git-flow` subagent create `feature/004-admin-oversight` from `dev` once 003 is merged there, and commit `docs/prd.md` and `specs/004-admin-oversight/` as the first commit. Check with `git log dev` that the 003 commits are on `dev` first
+- [X] T002 Run the full test suite and `golangci-lint` on the new branch and see them pass before changing anything
 
 **Checkpoint**: the 003 code, all tests passing, on the 004 branch.
 
@@ -34,11 +34,11 @@ asked for and US1's pages build on its "may change" flags.
 
 **⚠️ CRITICAL**: No story work starts before this phase is done.
 
-- [ ] T003 [P] Test the migration in `internal/db/db_test.go`: existing links get `held_at` null, `held_by` null and `held_reason` empty; `held_at` without `disabled_at` is refused; `held_by` or a non-empty `held_reason` without `held_at` is refused; a reason of 201 characters is refused and of 200 accepted; deleting the user in `held_by` sets it to null and keeps `held_at`
-- [ ] T004 Write `internal/db/migrations/0004_link_holds.up.sql` exactly as in data-model.md: `held_at timestamptz`, `held_by bigint REFERENCES users (id) ON DELETE SET NULL`, `held_reason text NOT NULL DEFAULT '' CHECK (char_length(held_reason) <= 200)`, and the constraints `links_held_only_when_off CHECK (held_at IS NULL OR disabled_at IS NOT NULL)` and `links_hold_details_only_when_held CHECK (held_at IS NOT NULL OR (held_by IS NULL AND held_reason = ''))`, inside `BEGIN; … COMMIT;` like 0003
-- [ ] T005 Change `internal/db/queries/links.sql`: `GetLink` returns `held_at`, `held_reason` and the holder's name as `holder_name` through `LEFT JOIN users h ON h.id = l.held_by`; `ListLinks` returns `held_at`; new `HoldLink :exec` sets `held_at = @held_at`, `held_by = @held_by`, `held_reason = @held_reason` and `disabled_at = COALESCE(disabled_at, @held_at)`; `SetLinkDisabled` also sets `held_at = NULL, held_by = NULL, held_reason = ''`. Regenerate with sqlc 1.31.1 and check `sqlc diff` is clean
-- [ ] T006 In `internal/links/links.go`, add `HeldAt *time.Time`, `HeldBy string` (empty when the holder was removed) and `HeldReason string` to `Link`, filled in `fromRow` and from the list rows; add `ErrOwnerOnly` ("only the owner can change this link") and `ErrHeld` ("an admin switched this link off"); add `Link.MayChange(actor users.User) bool` (the actor owns it) and `Link.MayEnable(actor users.User) bool` (not held, or the actor is an admin)
-- [ ] T007 [P] Test `MayChange` and `MayEnable` in `internal/links/links_test.go` with a table: owner, owner who is admin, admin, other user; held and not held
+- [X] T003 [P] Test the migration in `internal/db/db_test.go`: existing links get `held_at` null, `held_by` null and `held_reason` empty; `held_at` without `disabled_at` is refused; `held_by` or a non-empty `held_reason` without `held_at` is refused; a reason of 201 characters is refused and of 200 accepted; deleting the user in `held_by` sets it to null and keeps `held_at`
+- [X] T004 Write `internal/db/migrations/0004_link_holds.up.sql` exactly as in data-model.md: `held_at timestamptz`, `held_by bigint REFERENCES users (id) ON DELETE SET NULL`, `held_reason text NOT NULL DEFAULT '' CHECK (char_length(held_reason) <= 200)`, and the constraints `links_held_only_when_off CHECK (held_at IS NULL OR disabled_at IS NOT NULL)` and `links_hold_details_only_when_held CHECK (held_at IS NOT NULL OR (held_by IS NULL AND held_reason = ''))`, inside `BEGIN; … COMMIT;` like 0003
+- [X] T005 Change `internal/db/queries/links.sql`: `GetLink` returns `held_at`, `held_reason` and the holder's name as `holder_name` through `LEFT JOIN users h ON h.id = l.held_by`; `ListLinks` returns `held_at`; new `HoldLink :exec` sets `held_at = @held_at`, `held_by = @held_by`, `held_reason = @held_reason` and `disabled_at = COALESCE(disabled_at, @held_at)`; `SetLinkDisabled` also sets `held_at = NULL, held_by = NULL, held_reason = ''`. Regenerate with sqlc 1.31.1 and check `sqlc diff` is clean
+- [X] T006 In `internal/links/links.go`, add `HeldAt *time.Time`, `HeldBy string` (empty when the holder was removed) and `HeldReason string` to `Link`, filled in `fromRow` and from the list rows; add `ErrOwnerOnly` ("only the owner can change this link") and `ErrHeld` ("an admin switched this link off"); add `Link.MayChange(actor users.User) bool` (the actor owns it) and `Link.MayEnable(actor users.User) bool` (not held, or the actor is an admin)
+- [X] T007 [P] Test `MayChange` and `MayEnable` in `internal/links/links_test.go` with a table: owner, owner who is admin, admin, other user; held and not held
 
 **Checkpoint**: migration and queries in place; all earlier tests still pass.
 

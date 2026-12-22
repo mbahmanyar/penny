@@ -26,6 +26,12 @@ var ErrDisabled = errors.New("this link is disabled")
 // ErrExpired means that a link has expired and has no fallback address.
 var ErrExpired = errors.New("this link has expired")
 
+// ErrOwnerOnly means that an admin tried to edit or delete someone else's link.
+var ErrOwnerOnly = errors.New("only the owner can change this link")
+
+// ErrHeld means that the owner tried to switch on a link that an admin held.
+var ErrHeld = errors.New("an admin switched this link off")
+
 // Link is a short address that leads to a destination.
 type Link struct {
 	ID          int64
@@ -45,7 +51,25 @@ type Link struct {
 	// HasPassword says whether visitors must enter a password. The hash itself
 	// never leaves the service.
 	HasPassword bool
+	// HeldAt is when an admin switched the link off while someone else owned
+	// it. Until an admin switches it on, only admins can. HeldBy is that
+	// admin's name, empty if they were removed, and HeldReason what they
+	// typed. Both are filled in by Get only.
+	HeldAt     *time.Time
+	HeldBy     string
+	HeldReason string
 }
+
+// MayChange reports whether this person may edit or delete the link: only its
+// owner may, admins included.
+func (l Link) MayChange(actor users.User) bool { return l.OwnerID == actor.ID }
+
+// MayEnable reports whether this person may switch the link on, given that
+// they may see it: a held link only an admin may.
+func (l Link) MayEnable(actor users.User) bool { return l.HeldAt == nil || actor.IsAdmin() }
+
+// Held reports whether an admin holds the link off.
+func (l Link) Held() bool { return l.HeldAt != nil }
 
 // Disabled reports whether the link is switched off.
 func (l Link) Disabled() bool { return l.DisabledAt != nil }
@@ -67,6 +91,7 @@ func fromRow(row sqlc.Link, owner string) Link {
 		ID: row.ID, OwnerID: row.UserID, OwnerName: owner, Slug: row.Slug, Destination: row.Destination,
 		Title: row.Title, Tags: row.Tags, UTM: row.Utm, DisabledAt: row.DisabledAt, CreatedAt: row.CreatedAt,
 		ExpiresAt: row.ExpiresAt, FallbackURL: row.FallbackUrl, HasPassword: row.PasswordHash != nil,
+		HeldAt: row.HeldAt, HeldReason: row.HeldReason,
 	}
 }
 
@@ -162,7 +187,11 @@ func (s *Service) Get(ctx context.Context, actor users.User, id int64) (Link, er
 	if err != nil {
 		return Link{}, err
 	}
-	return fromRow(row.Link, row.OwnerName), nil
+	link := fromRow(row.Link, row.OwnerName)
+	if row.HolderName != nil {
+		link.HeldBy = *row.HolderName
+	}
+	return link, nil
 }
 
 // Follow is Visit for a visitor who has not unlocked anything.

@@ -52,7 +52,7 @@ const createLink = `-- name: CreateLink :one
 INSERT INTO links (user_id, slug, destination, title, tags, utm, expires_at, fallback_url, password_hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (slug) DO NOTHING
-RETURNING id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash
+RETURNING id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason
 `
 
 type CreateLinkParams struct {
@@ -95,6 +95,9 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (Link, e
 		&i.ExpiresAt,
 		&i.FallbackUrl,
 		&i.PasswordHash,
+		&i.HeldAt,
+		&i.HeldBy,
+		&i.HeldReason,
 	)
 	return i, err
 }
@@ -114,9 +117,10 @@ func (q *Queries) DeleteLink(ctx context.Context, arg DeleteLinkParams) error {
 }
 
 const getLink = `-- name: GetLink :one
-SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, u.name AS owner_name
+SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, l.held_at, l.held_by, l.held_reason, u.name AS owner_name, h.name AS holder_name
 FROM links l
 JOIN users u ON u.id = l.user_id
+LEFT JOIN users h ON h.id = l.held_by
 WHERE l.id = $1 AND l.deleted_at IS NULL AND (l.user_id = $2 OR $3::boolean)
 `
 
@@ -127,10 +131,12 @@ type GetLinkParams struct {
 }
 
 type GetLinkRow struct {
-	Link      Link
-	OwnerName string
+	Link       Link
+	OwnerName  string
+	HolderName *string
 }
 
+// holder_name is null when the link is not held, or its holder was removed.
 func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, error) {
 	row := q.db.QueryRow(ctx, getLink, arg.ID, arg.ActorID, arg.IsAdmin)
 	var i GetLinkRow
@@ -148,13 +154,17 @@ func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, e
 		&i.Link.ExpiresAt,
 		&i.Link.FallbackUrl,
 		&i.Link.PasswordHash,
+		&i.Link.HeldAt,
+		&i.Link.HeldBy,
+		&i.Link.HeldReason,
 		&i.OwnerName,
+		&i.HolderName,
 	)
 	return i, err
 }
 
 const getLinkBySlug = `-- name: GetLinkBySlug :one
-SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash FROM links WHERE slug = $1 AND deleted_at IS NULL
+SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason FROM links WHERE slug = $1 AND deleted_at IS NULL
 `
 
 // For visitors. Everything else must check who is asking.
@@ -175,12 +185,40 @@ func (q *Queries) GetLinkBySlug(ctx context.Context, slug string) (Link, error) 
 		&i.ExpiresAt,
 		&i.FallbackUrl,
 		&i.PasswordHash,
+		&i.HeldAt,
+		&i.HeldBy,
+		&i.HeldReason,
 	)
 	return i, err
 }
 
+const holdLink = `-- name: HoldLink :exec
+UPDATE links SET held_at = $1::timestamptz, held_by = $2, held_reason = $3,
+  disabled_at = COALESCE(disabled_at, $1::timestamptz)
+WHERE id = $4
+`
+
+type HoldLinkParams struct {
+	HeldAt     time.Time
+	HeldBy     *int64
+	HeldReason string
+	ID         int64
+}
+
+// An admin switches off someone else's link. A link that was already off keeps
+// the time it went off.
+func (q *Queries) HoldLink(ctx context.Context, arg HoldLinkParams) error {
+	_, err := q.db.Exec(ctx, holdLink,
+		arg.HeldAt,
+		arg.HeldBy,
+		arg.HeldReason,
+		arg.ID,
+	)
+	return err
+}
+
 const listLinks = `-- name: ListLinks :many
-SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, u.name AS owner_name
+SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, l.held_at, l.held_by, l.held_reason, u.name AS owner_name
 FROM links l
 JOIN users u ON u.id = l.user_id
 WHERE l.deleted_at IS NULL
@@ -252,6 +290,9 @@ func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]ListLin
 			&i.Link.ExpiresAt,
 			&i.Link.FallbackUrl,
 			&i.Link.PasswordHash,
+			&i.Link.HeldAt,
+			&i.Link.HeldBy,
+			&i.Link.HeldReason,
 			&i.OwnerName,
 		); err != nil {
 			return nil, err
@@ -292,7 +333,7 @@ func (q *Queries) ListTags(ctx context.Context, ownerID *int64) ([]string, error
 }
 
 const lockLink = `-- name: LockLink :one
-SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash FROM links
+SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash, held_at, held_by, held_reason FROM links
 WHERE id = $1 AND deleted_at IS NULL AND (user_id = $2 OR $3::boolean)
 FOR UPDATE
 `
@@ -320,6 +361,9 @@ func (q *Queries) LockLink(ctx context.Context, arg LockLinkParams) (Link, error
 		&i.ExpiresAt,
 		&i.FallbackUrl,
 		&i.PasswordHash,
+		&i.HeldAt,
+		&i.HeldBy,
+		&i.HeldReason,
 	)
 	return i, err
 }
@@ -340,7 +384,7 @@ func (q *Queries) MoveLinks(ctx context.Context, arg MoveLinksParams) error {
 }
 
 const setLinkDisabled = `-- name: SetLinkDisabled :exec
-UPDATE links SET disabled_at = $1 WHERE id = $2
+UPDATE links SET disabled_at = $1, held_at = NULL, held_by = NULL, held_reason = '' WHERE id = $2
 `
 
 type SetLinkDisabledParams struct {
@@ -348,6 +392,7 @@ type SetLinkDisabledParams struct {
 	ID         int64
 }
 
+// Switching a link on or off also ends any hold.
 func (q *Queries) SetLinkDisabled(ctx context.Context, arg SetLinkDisabledParams) error {
 	_, err := q.db.Exec(ctx, setLinkDisabled, arg.DisabledAt, arg.ID)
 	return err
