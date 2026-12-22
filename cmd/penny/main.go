@@ -82,7 +82,8 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 	if err != nil {
 		return err
 	}
-	recorder := analytics.NewRecorder(pool, cfg.BaseURL.Hostname(), cfg.TimeZone, logger)
+	recorder := analytics.NewRecorder(pool, cfg.BaseURL.Hostname(), cfg.TimeZone,
+		analytics.OpenCountries(cfg.CountryDBPath, logger), logger)
 	// Runs once the server has stopped or failed, and before the pool is closed.
 	defer func() {
 		stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), recorderWait)

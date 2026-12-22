@@ -151,7 +151,7 @@ func TestFiguresOfALink(t *testing.T) {
 		t.Errorf("period is %+v with %d days", f.Period, len(f.OverTime))
 	}
 	wantText(t, "over time", timesOf(f), "12-21 00:00 +00: 1, 12-22 00:00 +00: 3")
-	wantText(t, "countries", names(f.Countries), "DE 2, AT 1, Unknown 1")
+	wantText(t, "countries", names(f.Countries), "Germany 2, Austria 1, Unknown 1")
 	wantText(t, "devices", names(f.Devices), "Mobile 2, Desktop 1, Unknown 1")
 	wantText(t, "browsers", names(f.Browsers), "Safari 2, Edge 1, Unknown 1")
 	wantText(t, "systems", names(f.Systems), "iOS 2, Unknown 1, Windows 1")
@@ -275,42 +275,45 @@ func TestEveryClickIsInOneHourOrDay(t *testing.T) {
 func TestTenLargestAndOther(t *testing.T) {
 	s := start(t, 1, tuesday, time.UTC)
 	at := tuesday.Add(-time.Hour)
-	// Ten countries have two clicks, and AA to AC one, with the first ones last.
+	// Ten countries have two clicks, and XA to XC one, with the first ones last.
+	// These codes have no names.
 	for i := 12; i >= 0; i-- {
-		c := seen{at: at, country: "A" + string(rune('A'+i))}
+		c := seen{at: at, country: "X" + "ABCDEFGHIJLMN"[i:i+1]}
 		if s.add(t, c); i >= 3 {
 			s.add(t, c)
 		}
 	}
-	s.add(t, seen{at: at, country: "AM"})
+	s.add(t, seen{at: at, country: "XN"})
 	f := s.figures(t, Range{})
-	wantText(t, "13 countries", names(f.Countries), "AM 3, AD 2, AE 2, AF 2, AG 2, AH 2, AI 2, AJ 2, AK 2, AL 2, Other 3")
+	wantText(t, "13 countries", names(f.Countries), "XN 3, XD 2, XE 2, XF 2, XG 2, XH 2, XI 2, XJ 2, XL 2, XM 2, Other 3")
 	if got := f.Countries[10].Share; got != 3.0/24 {
 		t.Errorf("share of the others is %v", got)
 	}
 
 	// With 12, the last two of those with one click are added up.
-	exec(t, s.pool, "DELETE FROM clicks WHERE country = 'AM'")
+	exec(t, s.pool, "DELETE FROM clicks WHERE country = 'XN'")
 	exec(t, s.pool, "DELETE FROM clicks c USING clicks d WHERE c.country = d.country AND c.id > d.id")
 	f = s.figures(t, Range{})
-	wantText(t, "12 countries", names(f.Countries), "AA 1, AB 1, AC 1, AD 1, AE 1, AF 1, AG 1, AH 1, AI 1, AJ 1, Other 2")
+	wantText(t, "12 countries", names(f.Countries), "XA 1, XB 1, XC 1, XD 1, XE 1, XF 1, XG 1, XH 1, XI 1, XJ 1, Other 2")
 
-	exec(t, s.pool, "DELETE FROM clicks WHERE country IN ('AK', 'AL')")
+	exec(t, s.pool, "DELETE FROM clicks WHERE country IN ('XL', 'XM')")
 	f = s.figures(t, Range{})
-	wantText(t, "10 countries", names(f.Countries), "AA 1, AB 1, AC 1, AD 1, AE 1, AF 1, AG 1, AH 1, AI 1, AJ 1")
+	wantText(t, "10 countries", names(f.Countries), "XA 1, XB 1, XC 1, XD 1, XE 1, XF 1, XG 1, XH 1, XI 1, XJ 1")
 }
 
 func TestNamesOfValues(t *testing.T) {
 	s := start(t, 1, tuesday, time.UTC)
+	country := map[string]string{"tablet": "CH", "mobile": "DE", "desktop": "XA"}
 	for _, device := range []string{"", "tablet", "mobile", "desktop"} {
-		s.add(t, seen{at: tuesday.Add(-time.Hour), device: device, system: map[string]string{"tablet": "iOS", "mobile": "Android", "desktop": "Windows"}[device]})
+		s.add(t, seen{at: tuesday.Add(-time.Hour), device: device, country: country[device], system: map[string]string{"tablet": "iOS", "mobile": "Android", "desktop": "Windows"}[device]})
 	}
 	f := s.figures(t, Range{})
 	wantText(t, "devices", names(f.Devices), "Desktop 1, Mobile 1, Tablet 1, Unknown 1")
 	// Letter case does not matter for the order.
 	wantText(t, "systems", names(f.Systems), "Android 1, iOS 1, Unknown 1, Windows 1")
 	wantText(t, "browsers", names(f.Browsers), "Unknown 4")
-	wantText(t, "countries", names(f.Countries), "Unknown 4")
+	// The names decide the order of countries, and not the codes.
+	wantText(t, "countries", names(f.Countries), "Germany 1, Switzerland 1, Unknown 1, XA 1")
 	wantText(t, "sites", names(f.Sites), "None or unknown 4")
 }
 
@@ -526,7 +529,7 @@ func TestOverviewOfAllLinks(t *testing.T) {
 		t.Errorf("period is %+v with %d days", f.Period, len(f.OverTime))
 	}
 	wantText(t, "over time", timesOf(f), "12-21 00:00 +00: 1, 12-22 00:00 +00: 5")
-	wantText(t, "countries", names(f.Countries), "Unknown 3, DE 2, AT 1")
+	wantText(t, "countries", names(f.Countries), "Unknown 3, Germany 2, Austria 1")
 	wantText(t, "devices", names(f.Devices), "Unknown 4, Desktop 1, Mobile 1")
 	wantText(t, "sites", names(f.Sites), "None or unknown 5, example.org 1")
 	wantText(t, "top links", top(f), "link-2 3, link-1 1, link-3 1, link-4 1")

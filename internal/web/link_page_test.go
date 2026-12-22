@@ -189,11 +189,11 @@ func TestFiguresOnTheLinkPage(t *testing.T) {
 	wantOnPage(t, "figures", page, "Days and hours are in UTC.", returning, "estimate", "2 clicks by bots are not included.",
 		"Clicks over time", "Show as a table", "<details class=\"table\" open data-chart-table>", `data-chart aria-hidden="true"`,
 		"Countries", "Devices", "Browsers", "Operating systems", "Referring sites", "QR code compared with others",
-		">DE<", "3 clicks, 75%", "1 click, 25%", "Unknown", "Mobile", "2 clicks, 50%", "Safari", "Windows", "None or unknown",
+		">Germany<", "3 clicks, 75%", "1 click, 25%", "Unknown", "Mobile", "2 clicks, 50%", "Safari", "Windows", "None or unknown",
 		long, "From the QR code", "All others", `<rect width="75.00%"`, `<rect width="25.00%"`,
 		"&lt;b&gt;bold&lt;/b&gt;", "&lt;script&gt;alert(1)", `<option value="30d" selected>`)
 	wantOnPage(t, "figures", page, chartFiles...)
-	wantNotOnPage(t, "figures", page, noClicks, ">FR<", "Robot", "<b>bold", "<script>alert", "Top links")
+	wantNotOnPage(t, "figures", page, noClicks, ">France<", "Robot", "<b>bold", "<script>alert", "Top links")
 	wantNothingInline(t, "figures", page)
 	// The clicks were an hour ago, which may have been yesterday.
 	if got := rows(page); len(got) != 30 || strings.ReplaceAll(strings.Join(got, ""), "0", "") != "4" {
@@ -213,7 +213,7 @@ func TestFiguresOnTheLinkPage(t *testing.T) {
 	}
 
 	// A click without a page of its own leaves this one alone.
-	wantNotOnPage(t, "other link", body(t, s.get(other, admin)), ">DE<", "by bots")
+	wantNotOnPage(t, "other link", body(t, s.get(other, admin)), ">Germany<", "by bots")
 }
 
 func TestRangeOfTheLinkPage(t *testing.T) {

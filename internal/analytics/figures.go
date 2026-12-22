@@ -201,6 +201,7 @@ func (f *Figures) breakDown(rows []sqlc.CountClicksByValueRow) {
 		e := Entry{Name: cmp.Or(row.Value, unknown), Clicks: row.Clicks}
 		switch row.Kind {
 		case "country":
+			e.Name = cmp.Or(countryName(row.Value), unknown)
 			f.Countries = append(f.Countries, e)
 		case "device":
 			e.Name = cmp.Or(deviceNames[row.Value], unknown)

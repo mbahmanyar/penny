@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -98,6 +99,8 @@ func TestStoppingWritesClicks(t *testing.T) {
 	}
 	settings := settingsFor(pool)
 	settings["LISTEN_ADDR"] = address
+	// Penny warns about this and works without it.
+	settings["GEOIP_DB_PATH"] = filepath.Join(t.TempDir(), "missing.mmdb")
 
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -138,5 +141,8 @@ func TestStoppingWritesClicks(t *testing.T) {
 	}
 	if clicks != visits || total != visits {
 		t.Errorf("%d clicks and a total of %d, want %d", clicks, total, visits)
+	}
+	if n := strings.Count(stdout.String(), "GEOIP_DB_PATH"); n != 1 {
+		t.Errorf("the log names the setting %d times, want 1:\n%s", n, stdout.String())
 	}
 }

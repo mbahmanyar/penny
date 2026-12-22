@@ -234,7 +234,7 @@ func TestUsersCannotChooseWhoseFiguresTheySee(t *testing.T) {
 		if got := total(own, "Total clicks"); got != tc.clicks {
 			t.Errorf("%s: %s clicks, want %s", tc.query, got, tc.clicks)
 		}
-		wantNotOnPage(t, tc.query, own, "owner", "My links", "All links", "Bita", "Omid", "/admins", "/omids", "admins-tag", ">DE<", ">AT<")
+		wantNotOnPage(t, tc.query, own, "owner", "My links", "All links", "Bita", "Omid", "/admins", "/omids", "admins-tag", ">Germany<", ">Austria<")
 		wantNotOnPage(t, tc.query, ownFile, "Bita", "Omid", "/admins", "/omids", "admins-tag")
 		for _, owner := range []string{"all", "1", "2", "3", "99", "x"} {
 			query := tc.query + "&owner=" + owner

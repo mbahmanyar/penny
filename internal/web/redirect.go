@@ -45,7 +45,8 @@ func (s *Server) countVisit(c *gin.Context, arrival links.Arrival) {
 	src := c.Request.URL.Query()["src"]
 	s.recorder.Record(analytics.Visit{
 		Time: time.Now(), LinkID: arrival.LinkID, Address: address, BrowserName: c.Request.UserAgent(),
-		Referrer: c.Request.Referer(), Host: c.Request.Host, QR: len(src) == 1 && src[0] == "qr",
+		Referrer: c.Request.Referer(), Country: s.visitorCountry(c), Host: c.Request.Host,
+		QR: len(src) == 1 && src[0] == "qr",
 	})
 }
 

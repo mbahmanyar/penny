@@ -73,7 +73,7 @@ func record(t *testing.T, n int, interval time.Duration) *testRecorder {
 func recordOn(t *testing.T, pool, writes *pgxpool.Pool, interval time.Duration) *testRecorder {
 	t.Helper()
 	r := &testRecorder{t: t, pool: pool, logs: &logBuffer{}}
-	r.Recorder = newRecorder(writes, "links.example.com", time.UTC, slog.New(slog.NewJSONHandler(r.logs, nil)))
+	r.Recorder = newRecorder(writes, "links.example.com", time.UTC, nil, slog.New(slog.NewJSONHandler(r.logs, nil)))
 	r.interval = interval
 	start := time.Now()
 	r.now = func() time.Time { return start.Add(time.Duration(r.clock.Load()) * time.Second) }
@@ -264,12 +264,12 @@ func TestStoredClick(t *testing.T) {
 	r := record(t, 2, never)
 	at := time.Date(2026, 12, 22, 9, 30, 0, 123456000, time.UTC)
 	r.Record(Visit{Time: at, LinkID: 2, Address: netip.MustParseAddr(privateAddress), BrowserName: privateBrowser,
-		Referrer: privateReferrer, Host: "links.example.com", QR: true})
+		Referrer: privateReferrer, Country: "DE", Host: "links.example.com", QR: true})
 	r.Record(Visit{Time: at.Add(time.Second), LinkID: 1, Address: netip.MustParseAddr(privateAddress), BrowserName: botName,
 		Referrer: "https://old.example.net/x", Host: "old.example.net:443"})
 	// Nothing that a visitor sends may make Postgres refuse a batch.
 	r.Record(Visit{Time: at.Add(2 * time.Second), LinkID: 1, BrowserName: "Mozilla/5.0 (\x00\xff) \x00/1.0 \xff\xfe",
-		Referrer: "https://\x00\xff.example.org/\x00", Host: "\x00\xff"})
+		Referrer: "https://\x00\xff.example.org/\x00", Country: "\x00\xff", Host: "\x00\xff"})
 	r.stop(5 * time.Second)
 	r.wantStored(3)
 
@@ -282,7 +282,7 @@ func TestStoredClick(t *testing.T) {
 		t.Fatalf("%d clicks, %v", len(got), err)
 	}
 	for i, want := range []sqlc.Click{
-		{LinkID: 2, Ts: at, Device: "desktop", Os: "Windows", Browser: "Chrome", ReferrerDomain: "news.example.org", IsQr: true},
+		{LinkID: 2, Ts: at, Country: "DE", Device: "desktop", Os: "Windows", Browser: "Chrome", ReferrerDomain: "news.example.org", IsQr: true},
 		{LinkID: 1, Ts: at.Add(time.Second), IsBot: true},
 		{LinkID: 1, Ts: at.Add(2 * time.Second)},
 	} {
@@ -290,7 +290,7 @@ func TestStoredClick(t *testing.T) {
 		if len(c.VisitorHash) != 16 || !c.ID.Valid || !c.Ts.Equal(want.Ts) {
 			t.Errorf("click %d: %+v", i, c)
 		}
-		if c.LinkID != want.LinkID || c.Country != "" || c.Device != want.Device || c.Os != want.Os || c.Browser != want.Browser ||
+		if c.LinkID != want.LinkID || c.Country != want.Country || c.Device != want.Device || c.Os != want.Os || c.Browser != want.Browser ||
 			c.ReferrerDomain != want.ReferrerDomain || c.IsQr != want.IsQr || c.IsBot != want.IsBot {
 			t.Errorf("click %d is stored as %+v, want %+v", i, c, want)
 		}
@@ -298,13 +298,16 @@ func TestStoredClick(t *testing.T) {
 }
 
 func TestHandOverCutsLongText(t *testing.T) {
-	// Without its goroutine, the visit stays in the hand-over.
-	r := newRecorder(nil, "links.example.com", time.UTC, slog.New(slog.DiscardHandler))
+	// Without its goroutine, the visit stays in the hand-over. The country is not
+	// looked up while the visitor waits.
+	lookUp := func(netip.Addr) string { t.Error("the country is looked up during the hand-over"); return "" }
+	r := newRecorder(nil, "links.example.com", time.UTC, lookUp, slog.New(slog.DiscardHandler))
 	long := strings.Repeat("a", 100_000)
-	r.Record(Visit{BrowserName: long, Referrer: long, Host: long})
+	r.Record(Visit{BrowserName: long, Referrer: long, Country: long, Host: long})
 	v := <-r.visits
-	if len(v.BrowserName) != 512 || len(v.Referrer) != 512 || len(v.Host) != 512 {
-		t.Errorf("browser name of %d bytes, referrer of %d, host of %d, want 512", len(v.BrowserName), len(v.Referrer), len(v.Host))
+	if len(v.BrowserName) != 512 || len(v.Referrer) != 512 || len(v.Country) != 512 || len(v.Host) != 512 {
+		t.Errorf("browser name of %d bytes, referrer of %d, country of %d, host of %d, want 512",
+			len(v.BrowserName), len(v.Referrer), len(v.Country), len(v.Host))
 	}
 }
 

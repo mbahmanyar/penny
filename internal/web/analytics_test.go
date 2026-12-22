@@ -29,7 +29,7 @@ func (s *site) recorded(request func()) (clicks, scans int) {
 	s.t.Helper()
 	before, scansBefore := s.count("SELECT count(*) FROM clicks"), s.count("SELECT count(*) FROM clicks WHERE is_qr")
 	shared := s.recorder
-	s.recorder = analytics.NewRecorder(s.pool, s.baseURL.Hostname(), s.zone, s.log)
+	s.recorder = analytics.NewRecorder(s.pool, s.baseURL.Hostname(), s.zone, nil, s.log)
 	request()
 	stopRecorder(s.recorder)
 	s.recorder = shared
@@ -192,6 +192,60 @@ func TestWhatAClickHolds(t *testing.T) {
 		if strings.Contains(logs, private) {
 			t.Errorf("the log contains %q", private)
 		}
+	}
+}
+
+func TestWhoseCountryHeaderCounts(t *testing.T) {
+	const proxy, visitor = "192.0.2.1:1", "198.51.100.1"
+	s, admin := newReadySite(t, testBase)
+	s.addLink(admin, url.Values{"slug": {"sale"}})
+	// The stand-in for the database knows the visitor and a stranger who
+	// connects without the proxy.
+	countries := map[string]string{visitor: "AT", "203.0.113.77": "CH"}
+	recorder := analytics.NewRecorder(s.pool, s.baseURL.Hostname(), s.zone,
+		func(address netip.Addr) string { return countries[address.String()] }, s.log)
+	s.recorder = recorder
+	cases := []struct {
+		name, from string
+		header     string // the one in the settings
+		values     []string
+		want       string
+	}{
+		{"from the proxy", proxy, "CF-IPCountry", []string{"DE"}, "DE"},
+		{"from the proxy, IPv4 inside IPv6", "[::ffff:192.0.2.1]:1", "CF-IPCountry", []string{"DE"}, "DE"},
+		{"in other letters in the settings", proxy, "cf-ipcountry", []string{"DE"}, "DE"},
+		{"Tor, from the proxy", proxy, "CF-IPCountry", []string{"T1"}, ""},
+		{"from a stranger", "203.0.113.77:1", "CF-IPCountry", []string{"DE"}, "CH"},
+		{"unknown, from a stranger", "203.0.113.77:1", "CF-IPCountry", []string{"XX"}, "CH"},
+		{"no header", proxy, "CF-IPCountry", nil, "AT"},
+		{"malformed", proxy, "CF-IPCountry", []string{strings.Repeat("DE", 50_000)}, "AT"},
+		{"not in the settings", proxy, "", []string{"DE"}, "AT"},
+		{"another one in the settings", proxy, "X-Country", []string{"DE"}, "AT"},
+		// As with addresses, a proxy adds its value at the end.
+		{"repeated", proxy, "CF-IPCountry", []string{"FR", "DE"}, "DE"},
+		{"repeated in one line", proxy, "CF-IPCountry", []string{"FR, DE"}, "DE"},
+		{"repeated, the last one malformed", proxy, "CF-IPCountry", []string{"FR", "?"}, "AT"},
+	}
+	for i, tc := range cases {
+		s.proxy = testProxy
+		s.proxy.CountryHeader = tc.header
+		r := httptest.NewRequest(http.MethodGet, "/sale", nil)
+		r.Host, r.RemoteAddr = s.baseURL.Host, tc.from
+		r.Header.Set("X-Forwarded-For", visitor)
+		r.Header["Cf-Ipcountry"] = tc.values
+		r.Header.Set("Referer", "https://case-"+strconv.Itoa(i)+".example.org")
+		wantStatus(t, tc.name, s.doFrom(r), 302)
+	}
+	stopRecorder(recorder)
+	for i, tc := range cases {
+		var got string
+		if err := s.pool.QueryRow(t.Context(), "SELECT country FROM clicks WHERE referrer_domain = $1",
+			"case-"+strconv.Itoa(i)+".example.org").Scan(&got); err != nil || got != tc.want {
+			t.Errorf("%s: got %q, want %q, %v", tc.name, got, tc.want, err)
+		}
+	}
+	if logs := s.logs.String(); strings.Contains(logs, visitor) || strings.Contains(logs, "203.0.113.77") {
+		t.Error("the log contains an address")
 	}
 }
 
@@ -404,15 +458,15 @@ func TestOverviewShowsOwnLinks(t *testing.T) {
 
 	for _, query := range []string{"", "?owner=all", "?owner=1", "?owner=2", "?owner=99", "?owner=x", "?tag=both&owner=all"} {
 		page := body(t, s.get("/app/analytics"+query, member))
-		wantOnPage(t, "a user"+query, page, testBase+"/members", ">FR<", "members-tag")
-		wantNotOnPage(t, "a user"+query, page, testBase+"/admins", ">DE<", "admins-tag", "by bots", "Bita")
+		wantOnPage(t, "a user"+query, page, testBase+"/members", ">France<", "members-tag")
+		wantNotOnPage(t, "a user"+query, page, testBase+"/admins", ">Germany<", "admins-tag", "by bots", "Bita")
 		if got := total(page, "Total clicks"); got != "3" {
 			t.Errorf("a user%s: %s clicks, want 3", query, got)
 		}
 	}
 	page := body(t, s.get("/app/analytics", admin))
 	wantOnPage(t, "an admin", page, testBase+"/admins", "admins-tag")
-	wantNotOnPage(t, "an admin", page, testBase+"/members", ">FR<", "members-tag")
+	wantNotOnPage(t, "an admin", page, testBase+"/members", ">France<", "members-tag")
 	if got := total(page, "Total clicks"); got != "2" {
 		t.Errorf("an admin: %s clicks, want 2", got)
 	}

@@ -146,14 +146,14 @@ neither, and compare the recorded countries.
 
 ### Tests
 
-- [ ] T036 [P] [US5] Test in `internal/config/proxy_test.go` and `internal/config/config_test.go`: `CF-IPCountry` preset with `cloudflare`; `COUNTRY_HEADER` replaces it; an invalid name, or one without a visitor-address header, is refused and listed with other problems; `GEOIP_DB_PATH` is passed on unchecked
-- [ ] T037 [P] [US5] Test `internal/analytics/country_test.go`, with a stand-in for the lookup: header before database before unknown; `de` and `DEU` count as no header; `XX` and `T1` give unknown without asking the database; a missing and a broken file give one warning that names `GEOIP_DB_PATH`, and recording works; names such as "Germany", and the code itself where there is no name
-- [ ] T038 [P] [US5] Test in `internal/web/analytics_test.go` that the country header counts only from a trusted proxy
+- [X] T036 [P] [US5] Test in `internal/config/proxy_test.go` and `internal/config/config_test.go`: `CF-IPCountry` preset with `cloudflare`; `COUNTRY_HEADER` replaces it; an invalid name, or one without a visitor-address header, is refused and listed with other problems; `GEOIP_DB_PATH` is passed on unchecked
+- [X] T037 [P] [US5] Test `internal/analytics/country_test.go`, with a stand-in for the lookup: header before database before unknown; `de` and `DEU` count as no header; `XX` and `T1` give unknown without asking the database; a missing and a broken file give one warning that names `GEOIP_DB_PATH`, and recording works; names such as "Germany", and the code itself where there is no name
+- [X] T038 [P] [US5] Test in `internal/web/analytics_test.go` that the country header counts only from a trusted proxy
 
 ### Implementation
 
-- [ ] T039 [P] [US5] Read both settings in `internal/config/proxy.go` and `internal/config/config.go` (contracts/settings.md). Pass them on in `compose.yaml`, mount `${GEOIP_DIR:-./geoip}` as `/geoip` read-only, add `geoip/.gitignore` like `brand/.gitignore`, add `geoip` to `.dockerignore`, and describe all three in `.env.example` (FR-014, FR-015; needs T036)
-- [ ] T040 [US5] Implement `internal/analytics/country.go`: header, database opened at start-up, and names in English with `golang.org/x/text`. Use it in `internal/analytics/recorder.go` and `internal/analytics/figures.go`, take the header from trusted proxies only in `internal/web/redirect.go` with the check in `internal/web/clientip.go`, and open the file in `cmd/penny/main.go` (FR-013 to FR-015; needs T016, T037, T038, T039)
+- [X] T039 [P] [US5] Read both settings in `internal/config/proxy.go` and `internal/config/config.go` (contracts/settings.md). Pass them on in `compose.yaml`, mount `${GEOIP_DIR:-./geoip}` as `/geoip` read-only, add `geoip/.gitignore` like `brand/.gitignore`, add `geoip` to `.dockerignore`, and describe all three in `.env.example` (FR-014, FR-015; needs T036)
+- [X] T040 [US5] Implement `internal/analytics/country.go`: header, database opened at start-up, and names in English with `golang.org/x/text`. Use it in `internal/analytics/recorder.go` and `internal/analytics/figures.go`, take the header from trusted proxies only in `internal/web/redirect.go` with the check in `internal/web/clientip.go`, and open the file in `cmd/penny/main.go` (FR-013 to FR-015; needs T016, T037, T038, T039)
 
 **Checkpoint**: All stories work together.
 

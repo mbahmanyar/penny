@@ -53,8 +53,8 @@ func TestUsersGetOnlyTheirOwnFigures(t *testing.T) {
 		country string
 		file    string
 	}{
-		{ali, "link-1 3, link-2 1", 2, "DE 4", "12-21 link-1 1/1, 12-22 link-1 2/2, 12-22 link-2 1/1"},
-		{sara, "link-4 2", 1, "FR 2", "12-22 link-4 2/2"},
+		{ali, "link-1 3, link-2 1", 2, "Germany 4", "12-21 link-1 1/1, 12-22 link-1 2/2, 12-22 link-2 1/1"},
+		{sara, "link-4 2", 1, "France 2", "12-22 link-4 2/2"},
 	} {
 		for _, tag := range []string{"", "summer"} {
 			own, ownFile := s.overview(t, tc.who, links.Filter{Tag: tag}, Range{}), s.overviewFile(t, tc.who, links.Filter{Tag: tag}, Range{})

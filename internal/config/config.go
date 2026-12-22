@@ -29,6 +29,9 @@ type Config struct {
 	RootRedirect string
 	// TimeZone is the instance time zone, in which people enter and read times.
 	TimeZone *time.Location
+	// CountryDBPath is the file that says which country an address belongs to. It
+	// may be empty, and is not checked, because Penny works without it.
+	CountryDBPath string
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
@@ -95,6 +98,8 @@ func Load(getenv func(string) string) (Config, error) {
 			problem("TIMEZONE", "must be a time zone name such as Europe/Berlin or UTC")
 		}
 	}
+
+	cfg.CountryDBPath = getenv("GEOIP_DB_PATH")
 
 	if len(problems) > 0 {
 		return Config{}, errors.New("invalid settings:\n  - " + strings.Join(problems, "\n  - "))
