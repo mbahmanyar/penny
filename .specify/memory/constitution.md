@@ -17,7 +17,7 @@ Rationale: Penny is a personal project with one maintainer. Every extra part is 
 - The dashboard, redirects, REST API and MCP server MUST ship in a single Go binary with embedded
   assets.
 - Postgres MUST be the only required service. The app MUST start and serve redirects without
-  optional parts such as the GeoLite2 database or Google sign-in.
+  optional parts such as Google sign-in.
 - Every feature MUST run from a fresh clone with a filled-in `.env` and `docker compose up`.
   Schema changes MUST be migrations that run at startup.
 
@@ -46,12 +46,12 @@ Rationale: short links end up on printed QR codes, which cannot be corrected lat
 ### V. Private and Safe to Publish
 
 - Visitor IP addresses MUST NOT be written to the database or logs. They may be used in memory for
-  rate limits, country lookup and the daily-salted visitor hash.
+  rate limits and the daily-salted visitor hash.
 - Secrets MUST come only from environment variables. Passwords, tokens and keys MUST be stored
   hashed and MUST NOT be logged. The one-time setup token printed at first run is the only exception.
 - CDN headers MUST be trusted only from addresses in the configured trusted proxy ranges.
 - The repository MUST be safe to make public at any commit: no real domains, server addresses,
-  credentials, user data or the GeoLite2 file, in code, docs, tests or history.
+  credentials or user data, in code, docs, tests or history.
 
 Rationale: the code may be published at any time, and git history cannot be reliably taken back.
 
@@ -100,4 +100,4 @@ Rationale: tests belong where a silent mistake would leak data, break links or c
 - Versions follow semantic versioning: MAJOR for removing or redefining a principle, MINOR for
   adding one or materially expanding guidance, PATCH for wording.
 
-**Version**: 1.1.1 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21
+**Version**: 1.1.2 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-22
