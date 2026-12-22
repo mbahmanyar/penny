@@ -113,10 +113,10 @@ reason, find no Enable, and get 403 when posting it. As another admin, enable it
 ## Phase 6: Final checks
 
 - [X] T023 [P] Update `README.md`: "Everyone's links" (admins see and switch off any link; only the owner edits or deletes it) and "Stop a link" (an admin's stop holds the link until an admin switches it on, with an optional reason the owner sees)
-- [ ] T024 Have the `browser-check` subagent check the admin's view of someone else's link page, the owner's link page and list for a held link, and the refusal page, in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors. Fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (FR-012)
-- [ ] T025 Follow every step of `specs/004-admin-oversight/quickstart.md`, from a fresh clone and on a copy of a 003 database, including finding and disabling one link among 1,000 in under 30 seconds (SC-002) and the search for reasons in the logs and audit log
-- [ ] T026 Compare the result with FR-001 to FR-016 and SC-001 to SC-005 in `specs/004-admin-oversight/spec.md`, and fix any gap
-- [ ] T027 Run all checks under "Before merging" in `README.md` and see them pass
+- [X] T024 Have the `browser-check` subagent check the admin's view of someone else's link page, the owner's link page and list for a held link, and the refusal page, in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors. Fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (FR-012)
+- [X] T025 Follow every step of `specs/004-admin-oversight/quickstart.md`, from a fresh clone and on a copy of a 003 database, including finding and disabling one link among 1,000 in under 30 seconds (SC-002) and the search for reasons in the logs and audit log
+- [X] T026 Compare the result with FR-001 to FR-016 and SC-001 to SC-005 in `specs/004-admin-oversight/spec.md`, and fix any gap
+- [X] T027 Run all checks under "Before merging" in `README.md` and see them pass
 
 ---
 
