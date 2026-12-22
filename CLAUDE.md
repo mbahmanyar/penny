@@ -26,7 +26,9 @@ A small self-hosted link shortener: one Go binary plus Postgres, run with Docker
 - Never commit directly to `main` or `dev`. Read-only commands such as `git status` and `git diff`
   are fine anywhere.
 - Say a feature is finished only when its tests pass, its acceptance criteria are met and it runs
-  with `docker compose up`. Finishing merges it to `dev`, then `main`, which triggers deployment.
+  with `docker compose up`. Finishing merges it into `dev` and stops there.
+- Never merge into `main` or ask `git-flow` to, unless the maintainer asks for that exact merge. A
+  merge to `main` triggers deployment, so the maintainer does it.
 
 ## Browser checks
 
