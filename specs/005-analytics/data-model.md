@@ -34,7 +34,7 @@ Existing links start at 0. The column only changes in the transaction that adds 
 | --- | --- | --- |
 | Visit | Time, link, visitor address, browser name, referrer, country header, QR mark | Until the worker takes it, normally milliseconds |
 | Waiting click | The columns above | Until written; at most 10,000 |
-| Daily secret | 32 random bytes and their day | Until the next day or a restart |
+| Daily secret | 32 random bytes and their day | Until the first click of another day, or a restart |
 | Lost clicks | A number | Until logged |
 
 **Visitor mark**: the first 16 bytes of HMAC-SHA256 with the daily secret over the visitor's address and browser name.

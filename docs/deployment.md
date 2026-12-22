@@ -21,8 +21,9 @@ answers on that host only. Short links answer on every host that reaches the ser
 Penny limits failed logins per visitor address. Behind a proxy, every request comes from the proxy, so Penny must read the visitor's
 address from a header. Anyone can send such a header, so Penny believes it only from the addresses in `TRUSTED_PROXIES`.
 
-- **Set too narrowly or not at all**: all visitors share one limit, so a stranger could stop everyone from logging in. Penny logs a
-  warning when it sees a forwarding header that it does not use.
+- **Set too narrowly or not at all**: all visitors share one limit, so a stranger could stop everyone from logging in. Unique
+  visitors are far too low, and countries are missing or wrong. Penny logs a warning when it sees a forwarding header that it does
+  not use.
 - **Set too widely**: visitors could fake their address. List only the ranges that your proxy or CDN connects from.
 
 ## Supplied Caddy
@@ -197,7 +198,8 @@ The free GeoLite2 Country database comes from MaxMind. Behind a proxy or CDN, th
 Penny looks up the proxy's address.
 
 1. [Sign up for GeoLite](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/) for free, then create a license key. Read
-   the current terms there, including how to credit MaxMind.
+   the current terms there. They require you to credit MaxMind, for example with "This product includes GeoLite Data created by
+   MaxMind, available from https://www.maxmind.com". Penny's pages do not show this, so decide where to give it.
 2. On the server, create the file `~/geoipupdate.env` with an editor. It is outside Penny's folder, and the key never appears in
    your shell history.
 

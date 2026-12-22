@@ -203,14 +203,17 @@ td.long { overflow-wrap: anywhere; }
 time { white-space: nowrap; }
 .wrap { overflow-wrap: anywhere; }
 .clip { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.row-actions { display: flex; align-items: baseline; gap: 0 var(--s3); }
+.row-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); }
 .count { text-align: right; font-variant-numeric: tabular-nums; }
 .phone { display: none; } /* what the head of a column says, where the heads are hidden */
 a.badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s3); margin-top: var(--s4); }
 
-/* Before the columns run out of room, the actions go below each other. */
-@media (max-width: 64rem) { .row-actions { flex-wrap: wrap; } }
+/* A table gives a column that may break anywhere as little as one letter. These
+   keep room for ordinary words in the names and tags of the list of links, so
+   that the destination, which is clipped, gives way. */
+.link-list td:first-child::after, .link-list td:has(> a.badge)::after { content: ""; display: block; width: 7rem; }
+.link-list td:first-child::after { width: 8rem; }
 
 @media (max-width: 40rem) {
   thead { position: absolute; left: -999rem; }

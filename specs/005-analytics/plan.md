@@ -104,14 +104,17 @@ internal/
 ├── users/access.go              # changed: removal locks links first
 └── web/
     ├── redirect.go              # changed: hands over the click
+    ├── clientip.go              # changed: the country header, only from a trusted proxy
     ├── analytics.go             # new: overview, CSV files, range and filters
     ├── links.go, server.go      # changed: figures on the link page, routes
+    ├── render.go                # changed: what the new templates need
     ├── static/                  # new: uPlot.min.js, uPlot.min.css, chart.js; changed: app.css
     ├── uPlot.LICENSE            # new, beside htmx.LICENSE
-    └── templates/               # new: analytics.html, figures.html; changed: layout, link, links, link_delete
+    └── templates/               # new: analytics.html, figures.html; changed: layout, link, links, link_delete, partials
 cmd/penny/main.go                # changed: starts the recorder, and stops it after the server
 geoip/.gitignore                 # new: the place for the country database, like brand/
 compose.yaml, .env.example       # changed: the two settings and the geoip folder
+.dockerignore                    # changed: the geoip folder stays out of the image
 README.md, docs/deployment.md    # changed: analytics, country, CDN settings, deleting old clicks
 ```
 
