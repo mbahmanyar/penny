@@ -7,6 +7,9 @@ metadata:
   author: "github-spec-kit"
   source: "templates/commands/tasks.md"
 user-invocable: true
+context: fork
+agent: spec-worker
+background: false
 disable-model-invocation: false
 ---
 

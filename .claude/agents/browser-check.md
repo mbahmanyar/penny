@@ -2,6 +2,7 @@
 name: browser-check
 description: Checks pages in Chrome - opens a URL, follows steps, reads console errors and reports what it saw. Use for every browser check. Give it the URL, the steps and the expected result.
 model: haiku
+effort: medium
 tools: mcp__claude-in-chrome__*, ToolSearch, Read
 ---
 
