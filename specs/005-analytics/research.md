@@ -66,24 +66,21 @@ Versions were checked on 2026-12-22. Findings marked **Checked** were tried in s
 
 ## Country
 
-- **Decision**: the header first, then the database, then empty. `CF-IPCountry` is the preset for Cloudflare. A value must be two letters
-  from A to Z. `XX` and `ZZ` (unknown) and `T1` (Tor) mean unknown and do not fall back to the database; anything malformed counts as no
-  header. If the header is repeated, the last value counts, as for the visitor's address.
+- **Decision**: the header, otherwise empty. `CF-IPCountry` is the preset for Cloudflare. A value must be two letters
+  from A to Z. `XX` and `ZZ` (unknown) and `T1` (Tor) mean unknown, and so does anything malformed. If the header is
+  repeated, the last value counts, as for the visitor's address.
 - **Trust**: read only when the connection comes from `TRUSTED_PROXIES`, by the same check as the visitor address.
 - **Turning it on**: Cloudflare sends the header when "IP Geolocation" in its Network settings, or the managed transform "Add visitor
   location headers", is on. Its documentation does not say clearly whether that is the default, so the guide says to check.
 - **Names**: stored as the two-letter code and shown in English with `golang.org/x/text`, which knows user-assigned codes such as `XK`.
-- **ArvanCloud**: not confirmed, so no preset. The operator names the header or uses the database.
+- **ArvanCloud**: not confirmed, so no preset. The operator names the header.
 
-## Country database
+## No country database
 
-- **Decision**: `oschwald/maxminddb-golang/v2` 2.10.0 opens the file at start-up and reads only `country.iso_code`. A missing or broken
-  file gives one warning that names `GEOIP_DB_PATH`. City files work too, because they have the same field.
-- **In memory**: the file is read into memory rather than mapped, because copying a new version over a mapped file could crash Penny.
-- **Updating** needs a restart. Watching the file would add code for something that happens once a month.
-- **Terms**: MaxMind asks to delete old versions within 30 days of a new one, and to credit GeoLite2 where it is described. The guide
-  covers both and shows the official `geoipupdate` image. The operator should read the current terms, which we could not quote in full.
-- **Tests** use a stand-in for the lookup and a broken file. A real file is checked by hand, so none has to be in the repository.
+- **Decision**: countries come only from the CDN. A GeoLite2 lookup was built and then removed at the maintainer's wish. It needed a
+  library, two settings, an account with MaxMind, regular downloads, restarts and a credit, all for installations without a CDN that
+  reports countries.
+- **Without countries**, the pages leave the list out, because a single bar "Unknown, 100%" says nothing.
 
 ## Ranges, days and hours
 

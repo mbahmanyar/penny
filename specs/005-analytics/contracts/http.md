@@ -48,6 +48,7 @@ first.
 **On the page**, in this order: range and filters; total clicks and unique visitors, with the note about returning visitors; clicks
 by bots that were left out, if any; clicks over time with its table; breakdowns; QR code compared with others; top links (overview only);
 the download. The time zone is named. Without clicks, one sentence takes the place of charts and breakdowns.
+If no click has a known country, the countries are left out.
 
 ## Files
 

@@ -73,7 +73,7 @@ func record(t *testing.T, n int, interval time.Duration) *testRecorder {
 func recordOn(t *testing.T, pool, writes *pgxpool.Pool, interval time.Duration) *testRecorder {
 	t.Helper()
 	r := &testRecorder{t: t, pool: pool, logs: &logBuffer{}}
-	r.Recorder = newRecorder(writes, "links.example.com", time.UTC, nil, slog.New(slog.NewJSONHandler(r.logs, nil)))
+	r.Recorder = newRecorder(writes, "links.example.com", time.UTC, slog.New(slog.NewJSONHandler(r.logs, nil)))
 	r.interval = interval
 	start := time.Now()
 	r.now = func() time.Time { return start.Add(time.Duration(r.clock.Load()) * time.Second) }
@@ -298,10 +298,8 @@ func TestStoredClick(t *testing.T) {
 }
 
 func TestHandOverCutsLongText(t *testing.T) {
-	// Without its goroutine, the visit stays in the hand-over. The country is not
-	// looked up while the visitor waits.
-	lookUp := func(netip.Addr) string { t.Error("the country is looked up during the hand-over"); return "" }
-	r := newRecorder(nil, "links.example.com", time.UTC, lookUp, slog.New(slog.DiscardHandler))
+	// Without its goroutine, the visit stays in the hand-over.
+	r := newRecorder(nil, "links.example.com", time.UTC, slog.New(slog.DiscardHandler))
 	long := strings.Repeat("a", 100_000)
 	r.Record(Visit{BrowserName: long, Referrer: long, Country: long, Host: long})
 	v := <-r.visits

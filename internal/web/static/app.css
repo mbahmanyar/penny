@@ -269,9 +269,10 @@ table.numbers { display: table; }
 .numbers th, .numbers td { display: table-cell; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
 .numbers tbody th { color: var(--text); font-size: 1rem; font-weight: 400; }
 .numbers th:last-child, .numbers td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-.breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 0 var(--s5); }
-.breakdowns > * { min-width: 0; }
-.breakdowns > .whole { grid-column: 1 / -1; }
+/* The last row shares the width, so that no place in it is empty. */
+.breakdowns { display: flex; flex-wrap: wrap; gap: 0 var(--s5); }
+.breakdowns > * { flex: 1 1 16rem; min-width: 0; }
+.breakdowns > .whole { flex-basis: 100%; }
 .shares { margin: 0; padding: 0; list-style: none; }
 .shares li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s3); margin-bottom: var(--s3); }
 .share-name { min-width: 0; overflow-wrap: anywhere; }

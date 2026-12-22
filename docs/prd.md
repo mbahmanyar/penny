@@ -196,7 +196,7 @@ There is no delete tool, and link passwords cannot be set through MCP.
 
 ### Behind a CDN
 
-The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN. The CDN hides the visitor’s IP, which login limits, unique visitors and country lookup all need.
+The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN. The CDN hides the visitor’s IP, which login limits and unique visitors need.
 
 | `PROXY_PROVIDER` | Visitor IP header | Country header | Published IP ranges |
 | --- | --- | --- | --- |
@@ -207,8 +207,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 - `CLIENT_IP_HEADER` and `COUNTRY_HEADER` override the preset, so another CDN or a header change needs no code change.
 - **These headers are trusted only when the connection comes from `TRUSTED_PROXIES`** (a list of IP ranges). Otherwise anyone could fake their IP and get around the login limits.
 - If a local reverse proxy sits between the CDN and Penny, that proxy is the trusted address, and it must accept traffic only from the CDN’s ranges. The docs show this setup.
-- **Country**: use the CDN header when present, otherwise the local GeoLite2 database, otherwise “Unknown”.
-- **GeoLite2**: mounted as a file (`GEOIP_DB_PATH`), with documented steps to download and update it using a free MaxMind account. The database file is never committed or built into the image, because it has its own licence. Penny starts without it.
+- **Country**: use the CDN header when present, otherwise the country is unknown. Penny has no country database of its own, which would need a separate licence, an account and regular updates. When no click in the figures has a known country, the pages leave the countries out.
 - The docs list the CDN settings to check: no caching except `/static`, no browser challenge on short links (it breaks link previews and API calls), and HTTPS between the CDN and the server.
 
 ### Server
@@ -302,7 +301,7 @@ Each milestone is one Spec Kit feature, deployable on its own.
 2. **002 Links**: create, tags, UTM, redirects, dashboard, admin view (B, C). Usable from here.
 3. **003 QR, expiry and password** (D, E).
 4. **004 Admin oversight**: admins see every link and can disable or enable it, but only the owner edits or deletes it.
-5. **005 Analytics**: click pipeline, GeoLite2, charts, CSV (F). Until then, clicks are not recorded.
+5. **005 Analytics**: click pipeline, countries from the CDN, charts, CSV (F). Until then, clicks are not recorded.
 6. **006 REST API** (G).
 7. **007 MCP server** (H).
 8. **008 Google sign-in** (I).

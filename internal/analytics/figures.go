@@ -40,7 +40,7 @@ type Figures struct {
 	// OverTime has every hour or day of the period, also those without clicks.
 	OverTime []Point
 	// The breakdowns have the largest entry first, and are empty without
-	// clicks.
+	// clicks. Countries are also empty if no click has a known one.
 	Countries, Devices, Browsers, Systems, Sites []Entry
 	// FromQR counts the clicks from the QR code, and Others all the rest.
 	FromQR, Others int64
@@ -197,10 +197,12 @@ func overTime(p Period, rows []sqlc.CountClicksOverTimeRow) []Point {
 
 // breakDown fills in the breakdowns.
 func (f *Figures) breakDown(rows []sqlc.CountClicksByValueRow) {
+	knownCountry := false
 	for _, row := range rows {
 		e := Entry{Name: cmp.Or(row.Value, unknown), Clicks: row.Clicks}
 		switch row.Kind {
 		case "country":
+			knownCountry = knownCountry || row.Value != ""
 			e.Name = cmp.Or(countryName(row.Value), unknown)
 			f.Countries = append(f.Countries, e)
 		case "device":
@@ -214,6 +216,10 @@ func (f *Figures) breakDown(rows []sqlc.CountClicksByValueRow) {
 			e.Name = cmp.Or(row.Value, unknownSite)
 			f.Sites = append(f.Sites, e)
 		}
+	}
+	// A list that only says "Unknown" tells nothing.
+	if !knownCountry {
+		f.Countries = nil
 	}
 	for _, entries := range []*[]Entry{&f.Countries, &f.Devices, &f.Browsers, &f.Systems, &f.Sites} {
 		*entries = largest(*entries, f.Clicks)

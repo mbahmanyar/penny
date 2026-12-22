@@ -79,7 +79,6 @@ type click struct {
 type Recorder struct {
 	pool     *pgxpool.Pool
 	ownHost  string
-	lookUp   CountryLookup // nil without a country database
 	log      *slog.Logger
 	interval time.Duration
 	now      func() time.Time // for the log only
@@ -104,17 +103,16 @@ type Recorder struct {
 }
 
 // NewRecorder starts a recorder. ownHost is the host that Penny itself runs on,
-// and days are those of zone. Countries that no header names come from lookUp,
-// which may be nil. Call Stop before closing the pool.
-func NewRecorder(pool *pgxpool.Pool, ownHost string, zone *time.Location, lookUp CountryLookup, log *slog.Logger) *Recorder {
-	r := newRecorder(pool, ownHost, zone, lookUp, log)
+// and days are those of zone. Call Stop before closing the pool.
+func NewRecorder(pool *pgxpool.Pool, ownHost string, zone *time.Location, log *slog.Logger) *Recorder {
+	r := newRecorder(pool, ownHost, zone, log)
 	go r.run()
 	return r
 }
 
-func newRecorder(pool *pgxpool.Pool, ownHost string, zone *time.Location, lookUp CountryLookup, log *slog.Logger) *Recorder {
+func newRecorder(pool *pgxpool.Pool, ownHost string, zone *time.Location, log *slog.Logger) *Recorder {
 	r := &Recorder{
-		pool: pool, ownHost: ownHost, lookUp: lookUp, log: log, interval: writeInterval, now: time.Now,
+		pool: pool, ownHost: ownHost, log: log, interval: writeInterval, now: time.Now,
 		visits: make(chan Visit, handOverSize), stopping: make(chan struct{}), done: make(chan struct{}),
 		marker: marker{zone: zone},
 	}
@@ -223,7 +221,7 @@ func (r *Recorder) takeIn(v Visit) {
 	c := click{
 		id: pgtype.UUID{Valid: true}, linkID: v.LinkID, time: v.Time, qr: v.QR,
 		referrer: referringSite(v.Referrer, r.ownHost, v.Host), mark: r.marker.mark(v),
-		country: r.country(v),
+		country: country(v.Country),
 	}
 	_, _ = rand.Read(c.id.Bytes[:]) // never fails
 	c.browser, c.system, c.device, c.bot = identify(v.BrowserName)

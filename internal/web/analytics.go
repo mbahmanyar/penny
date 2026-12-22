@@ -234,6 +234,9 @@ func newFiguresView(f analytics.Figures, inRange string) figuresView {
 		{"Referring sites", f.Sites},
 		{"QR code compared with others", []analytics.Entry{share("From the QR code", f.FromQR), share("All others", f.Others)}},
 	} {
+		if len(b.entries) == 0 { // no country is known
+			continue
+		}
 		out := breakdown{Title: b.title}
 		for _, e := range b.entries {
 			out.Bars = append(out.Bars, newBar(e))

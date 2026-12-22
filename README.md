@@ -88,8 +88,8 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   pretends to be a browser counts as a person.
 - **Privacy**: Penny stores no visitor address or full browser name, sets no cookie to count, and keeps only the domain of a
   referring site.
-- **Countries** need a CDN that reports them or a GeoLite2 database; see [docs/deployment.md](docs/deployment.md#visitors-countries).
-  Otherwise they are "Unknown".
+- **Countries** need a CDN that reports them; see [docs/deployment.md](docs/deployment.md#visitors-countries). Without any, the page
+  leaves them out.
 - **Deleted links** and their clicks disappear from all figures, also for past days. Disable a link to keep them.
 - **CSV**: "Download as CSV" gives one line for each link and day with clicks, for the range and filters on the page: day, short
   address, title, tags, owner, clicks and unique visitors. It is UTF-8 text, separated by commas; if your spreadsheet shows one

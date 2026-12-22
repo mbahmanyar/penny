@@ -171,9 +171,8 @@ Allow only those ranges in the firewall here too.
 
 ## Visitors' countries
 
-Penny takes a visitor's country from a header that your CDN sets, or else looks up the visitor's address in a GeoLite2 database.
-With neither, the country is "Unknown", and everything else works. The country is noted when the click happens, so setting this up
-later does not change earlier clicks.
+Penny takes a visitor's country from a header that your CDN sets. Without one, everything else works, and the pages show no
+countries. The country is noted when the click happens, so setting this up later does not change earlier clicks.
 
 ### From Cloudflare
 
@@ -191,75 +190,6 @@ COUNTRY_HEADER=X-Country-Code
 
 Set it only if the CDN or proxy sets this header itself on every request; otherwise visitors could choose their own country. Like
 the visitor's address, the header counts only from `TRUSTED_PROXIES`, so it needs the proxy settings above.
-
-### From a GeoLite2 database
-
-The free GeoLite2 Country database comes from MaxMind. Behind a proxy or CDN, the lookup also needs the proxy settings above, or
-Penny looks up the proxy's address.
-
-1. [Sign up for GeoLite](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/) for free, then create a license key. Read
-   the current terms there. They require you to credit MaxMind, for example with "This product includes GeoLite Data created by
-   MaxMind, available from https://www.maxmind.com". Penny's pages do not show this, so decide where to give it.
-2. On the server, create the file `~/geoipupdate.env` with an editor. It is outside Penny's folder, and the key never appears in
-   your shell history.
-
-   ```sh
-   GEOIPUPDATE_ACCOUNT_ID=YOUR_ACCOUNT_ID
-   GEOIPUPDATE_LICENSE_KEY=YOUR_LICENSE_KEY
-   GEOIPUPDATE_EDITION_IDS=GeoLite2-Country
-   ```
-
-   Keep it to yourself with `chmod 600 ~/geoipupdate.env`.
-3. In Penny's folder, download the database with MaxMind's `geoipupdate` image. It runs once and exits.
-
-   ```sh
-   docker run --rm --env-file ~/geoipupdate.env -v "$PWD/geoip:/usr/share/GeoIP" ghcr.io/maxmind/geoipupdate
-   ```
-
-4. Penny runs as user 10001, so everyone must be able to read the file. Check with `ls -l geoip`. If the line of the file does not
-   start with `-rw-r--r--`, run `sudo chmod 644 geoip/GeoLite2-Country.mmdb`, and look again after later downloads.
-5. In `.env`, add:
-
-   ```sh
-   GEOIP_DB_PATH=/geoip/GeoLite2-Country.mmdb
-   ```
-
-6. Run `docker compose up -d --wait`, which starts Penny again with the new setting. If `docker compose logs app` has a warning
-   about `GEOIP_DB_PATH`, Penny cannot use the file, and the warning says why.
-
-**Updating**: run the command of step 3 again, then `docker compose restart app`, because Penny reads the file only when it starts.
-Schedule both, for example once a week. MaxMind allows at most 30 downloads a day, and requires old databases to be deleted within
-30 days of a new release. So update at least every 30 days, and delete any copies of older files.
-
-### The database on Dokploy
-
-Dokploy empties the repository folder on each deployment, so keep the file outside it. Its File Mounts hold text, so they do not
-suit this file. We have not tried these steps on a Dokploy server, so check each one.
-
-1. Get a license key and create `~/geoipupdate.env` as in steps 1 and 2 above.
-2. In the service's **Environment** tab, add these settings, and deploy:
-
-   ```sh
-   GEOIP_DB_PATH=/geoip/GeoLite2-Country.mmdb
-   GEOIP_DIR=../files/geoip
-   ```
-
-3. Find the folder on the server that the app sees as `/geoip`. `docker ps` lists the names of the containers.
-
-   ```sh
-   docker inspect -f '{{range .Mounts}}{{if eq .Destination "/geoip"}}{{.Source}}{{end}}{{end}}' NAME_OF_THE_APP_CONTAINER
-   ```
-
-4. Download the database into that folder, check that everyone can read it as in step 4 above, and restart the app:
-
-   ```sh
-   docker run --rm --env-file ~/geoipupdate.env -v "THE_FOLDER_FROM_STEP_3:/usr/share/GeoIP" ghcr.io/maxmind/geoipupdate
-   docker restart NAME_OF_THE_APP_CONTAINER
-   ```
-
-5. Deploy once more. Check that the file is still in the folder, and that the log of `app` has no warning about `GEOIP_DB_PATH`.
-
-To update, repeat step 4.
 
 ## Time zone
 
