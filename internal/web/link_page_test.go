@@ -319,6 +319,30 @@ func TestLinkPageWithoutClicks(t *testing.T) {
 	}
 }
 
+// A list of countries that only says "Unknown" tells nothing, so neither page
+// has it. The other breakdowns stay.
+func TestCountriesOnThePages(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	path := s.addLink(admin, url.Values{"slug": {"sale"}})
+	s.addClicks("sale", stored{}, stored{}, stored{country: "DE", bot: true})
+	pages := []string{path, "/app/analytics"}
+	for _, address := range pages {
+		page := body(t, s.get(address, admin))
+		wantOnPage(t, address, page, ">Devices<", ">Browsers<", ">Operating systems<", ">Referring sites<",
+			">QR code compared with others<", "None or unknown", "2 clicks, 100%")
+		wantNotOnPage(t, address, page, "Countries", "Germany")
+		if regexp.MustCompile(`<ul class="shares">\s*</ul>`).MatchString(page) {
+			t.Errorf("%s: an empty list is left", address)
+		}
+	}
+
+	s.addClicks("sale", stored{country: "DE"})
+	for _, address := range pages {
+		page := body(t, s.get(address, admin))
+		wantOnPage(t, address, page, ">Countries<", ">Germany<", "1 click, 33%", ">Unknown<", "2 clicks, 67%")
+	}
+}
+
 // The reason for holding a link can come back with a problem. The page then
 // has its figures as usual.
 func TestLinkPageWithARefusedReason(t *testing.T) {

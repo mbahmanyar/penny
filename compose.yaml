@@ -14,14 +14,12 @@ services:
       CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
       COUNTRY_HEADER: ${COUNTRY_HEADER:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
-      GEOIP_DB_PATH: ${GEOIP_DB_PATH:-}
       BRAND_ACCENT_COLOR: ${BRAND_ACCENT_COLOR:-}
       BRAND_LOGO_PATH: ${BRAND_LOGO_PATH:-}
       ROOT_REDIRECT_URL: ${ROOT_REDIRECT_URL:-}
       TIMEZONE: ${TIMEZONE:-}
     volumes:
       - ${BRAND_DIR:-./brand}:/brand:ro
-      - ${GEOIP_DIR:-./geoip}:/geoip:ro
     ports:
       - "${PUBLISH_ADDR:-127.0.0.1:8080}:8080"
     networks: [penny]

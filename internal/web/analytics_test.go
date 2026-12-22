@@ -29,7 +29,7 @@ func (s *site) recorded(request func()) (clicks, scans int) {
 	s.t.Helper()
 	before, scansBefore := s.count("SELECT count(*) FROM clicks"), s.count("SELECT count(*) FROM clicks WHERE is_qr")
 	shared := s.recorder
-	s.recorder = analytics.NewRecorder(s.pool, s.baseURL.Hostname(), s.zone, nil, s.log)
+	s.recorder = analytics.NewRecorder(s.pool, s.baseURL.Hostname(), s.zone, s.log)
 	request()
 	stopRecorder(s.recorder)
 	s.recorder = shared
@@ -199,12 +199,6 @@ func TestWhoseCountryHeaderCounts(t *testing.T) {
 	const proxy, visitor = "192.0.2.1:1", "198.51.100.1"
 	s, admin := newReadySite(t, testBase)
 	s.addLink(admin, url.Values{"slug": {"sale"}})
-	// The stand-in for the database knows the visitor and a stranger who
-	// connects without the proxy.
-	countries := map[string]string{visitor: "AT", "203.0.113.77": "CH"}
-	recorder := analytics.NewRecorder(s.pool, s.baseURL.Hostname(), s.zone,
-		func(address netip.Addr) string { return countries[address.String()] }, s.log)
-	s.recorder = recorder
 	cases := []struct {
 		name, from string
 		header     string // the one in the settings
@@ -215,16 +209,16 @@ func TestWhoseCountryHeaderCounts(t *testing.T) {
 		{"from the proxy, IPv4 inside IPv6", "[::ffff:192.0.2.1]:1", "CF-IPCountry", []string{"DE"}, "DE"},
 		{"in other letters in the settings", proxy, "cf-ipcountry", []string{"DE"}, "DE"},
 		{"Tor, from the proxy", proxy, "CF-IPCountry", []string{"T1"}, ""},
-		{"from a stranger", "203.0.113.77:1", "CF-IPCountry", []string{"DE"}, "CH"},
-		{"unknown, from a stranger", "203.0.113.77:1", "CF-IPCountry", []string{"XX"}, "CH"},
-		{"no header", proxy, "CF-IPCountry", nil, "AT"},
-		{"malformed", proxy, "CF-IPCountry", []string{strings.Repeat("DE", 50_000)}, "AT"},
-		{"not in the settings", proxy, "", []string{"DE"}, "AT"},
-		{"another one in the settings", proxy, "X-Country", []string{"DE"}, "AT"},
+		{"from a stranger", "203.0.113.77:1", "CF-IPCountry", []string{"DE"}, ""},
+		{"unknown, from a stranger", "203.0.113.77:1", "CF-IPCountry", []string{"XX"}, ""},
+		{"no header", proxy, "CF-IPCountry", nil, ""},
+		{"malformed", proxy, "CF-IPCountry", []string{strings.Repeat("DE", 50_000)}, ""},
+		{"not in the settings", proxy, "", []string{"DE"}, ""},
+		{"another one in the settings", proxy, "X-Country", []string{"DE"}, ""},
 		// As with addresses, a proxy adds its value at the end.
 		{"repeated", proxy, "CF-IPCountry", []string{"FR", "DE"}, "DE"},
 		{"repeated in one line", proxy, "CF-IPCountry", []string{"FR, DE"}, "DE"},
-		{"repeated, the last one malformed", proxy, "CF-IPCountry", []string{"FR", "?"}, "AT"},
+		{"repeated, the last one malformed", proxy, "CF-IPCountry", []string{"FR", "?"}, ""},
 	}
 	for i, tc := range cases {
 		s.proxy = testProxy
@@ -236,7 +230,7 @@ func TestWhoseCountryHeaderCounts(t *testing.T) {
 		r.Header.Set("Referer", "https://case-"+strconv.Itoa(i)+".example.org")
 		wantStatus(t, tc.name, s.doFrom(r), 302)
 	}
-	stopRecorder(recorder)
+	stopRecorder(s.recorder)
 	for i, tc := range cases {
 		var got string
 		if err := s.pool.QueryRow(t.Context(), "SELECT country FROM clicks WHERE referrer_domain = $1",

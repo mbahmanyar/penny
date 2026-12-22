@@ -126,14 +126,3 @@ func TestTimeZone(t *testing.T) {
 		}
 	}
 }
-
-// Penny works without the country database, so a wrong path is no reason to stop.
-func TestCountryDatabaseIsNotChecked(t *testing.T) {
-	for _, path := range []string{"", "/geoip/GeoLite2-Country.mmdb", "nowhere/at all"} {
-		v := valid()
-		v["GEOIP_DB_PATH"] = path
-		if cfg, err := Load(env(v)); err != nil || cfg.CountryDBPath != path {
-			t.Errorf("%q: got %q, %v", path, cfg.CountryDBPath, err)
-		}
-	}
-}

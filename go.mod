@@ -9,7 +9,6 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/mileusna/useragent v1.3.5
-	github.com/oschwald/maxminddb-golang/v2 v2.10.0
 	github.com/x-way/crawlerdetect v0.2.33
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0

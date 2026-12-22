@@ -16,8 +16,8 @@ uses indirectly. The reasons behind each choice are in [research.md](research.md
 
 **Language/Version**: Go 1.27
 
-**Primary Dependencies**: as in 004, plus `github.com/mileusna/useragent` 1.3.5, `github.com/x-way/crawlerdetect` 0.2.33,
-`github.com/oschwald/maxminddb-golang/v2` 2.10.0 and `golang.org/x/text`; uPlot 1.6.32 as a static file
+**Primary Dependencies**: as in 004, plus `github.com/mileusna/useragent` 1.3.5, `github.com/x-way/crawlerdetect` 0.2.33
+and `golang.org/x/text`; uPlot 1.6.32 as a static file
 
 **Storage**: PostgreSQL 18; new table `clicks`, new column `links.click_count`
 
@@ -38,15 +38,15 @@ delete confirmation), 2 CSV files
 
 ## Constitution Check
 
-*GATE: checked before research and again after design. Constitution v1.1.1.*
+*GATE: checked before research and again after design. Constitution v1.1.2.*
 
 | Principle | Result | How the design meets it |
 | --- | --- | --- |
 | I. Simplest design | Pass | One worker, one table, no summary tables and no bot switch. Figures are plain queries over raw clicks. Dependencies are justified below |
-| II. One binary, one database | Pass | uPlot is embedded. The country database is optional, and an unreadable one only gives a warning. The table arrives by a start-up migration |
+| II. One binary, one database | Pass | uPlot is embedded. The table arrives by a start-up migration |
 | III. One service layer | Pass | `internal/analytics` decides which links the figures cover, with the same owner rule as the list, and gets a single link through `links.Get`. The pages only show the result |
 | IV. Links always work | Pass | Handing over a click cannot block or fail a redirect; a full buffer drops the click. Every answer on `/{slug}` keeps `private, no-store`. Clicks belong to the link, so user removal does not touch them |
-| V. Private and safe to publish | Pass | Addresses and browser names are never written. The daily secret stays in memory. The country header counts only from trusted proxies. `*.mmdb` is already ignored by Git and Docker |
+| V. Private and safe to publish | Pass | Addresses and browser names are never written. The daily secret stays in memory. The country header counts only from trusted proxies |
 | VI. Core logic is tested | Pass | Every area in FR-032 has tests; counting, retries, permissions and figures use real Postgres |
 | Technical constraints | Pass | The listed stack; uPlot is named in the PRD. The click buffer is written out on shutdown |
 
@@ -56,12 +56,12 @@ delete confirmation), 2 CSV files
 | --- | --- | --- |
 | `mileusna/useragent` 1.3.5 (MIT, no dependencies) | Browser, operating system and device from the browser name | Rules of our own: browsers imitate each other, so these are easy to get wrong |
 | `x-way/crawlerdetect` 0.2.33 (MIT) | Known bots and link previews. It caught all 18 bots tried; the parser alone missed 6, among them WhatsApp and Apple's previews | A short list of our own, which would age quickly |
-| `oschwald/maxminddb-golang/v2` 2.10.0 (ISC) | Reads the GeoLite2 file, a binary format | Its larger wrapper `geoip2-golang`, which adds nothing Penny needs |
 | `golang.org/x/text` | Country names in English. Already in the build through other packages | A list of 250 names kept by hand |
 | uPlot 1.6.32 (MIT, 51 KB), a static file | Named in the PRD for clicks over time | Drawing the chart ourselves |
 
 **PRD**: two lines were changed before any code. In section F, during clarify: bots are left out of all figures, and the pages say
-how many. Under Frontend, after analyze: the other breakdowns use SVG bars.
+how many. Under Frontend, after analyze: the other breakdowns use SVG bars. The country database was taken out after the feature was
+finished (tasks.md, phase 9).
 
 ## Project Structure
 
@@ -76,7 +76,7 @@ specs/005-analytics/
 ├── quickstart.md
 ├── contracts/
 │   ├── http.md          # pages, parameters, CSV files, what counts
-│   └── settings.md      # COUNTRY_HEADER, GEOIP_DB_PATH
+│   └── settings.md      # COUNTRY_HEADER
 ├── checklists/requirements.md
 └── tasks.md             # created by /speckit-tasks
 ```
@@ -88,11 +88,11 @@ internal/
 ├── analytics/                   # new
 │   ├── recorder.go              # hand-over, worker, batches, retries, stopping
 │   ├── visitor.go               # visitor mark, browser, system, device, bots, referring site
-│   ├── country.go               # country header, country database, names
+│   ├── country.go               # country header, names
 │   ├── period.go                # ranges and the edges of days and hours
 │   ├── figures.go               # what the pages show, and who may see it
 │   └── csv.go                   # rows of the file and safe cells
-├── config/                      # changed: COUNTRY_HEADER, GEOIP_DB_PATH
+├── config/                      # changed: COUNTRY_HEADER
 ├── db/
 │   ├── migrations/0005_clicks.up.sql
 │   ├── queries/clicks.sql       # new
@@ -112,9 +112,7 @@ internal/
     ├── uPlot.LICENSE            # new, beside htmx.LICENSE
     └── templates/               # new: analytics.html, figures.html; changed: layout, link, links, link_delete, partials
 cmd/penny/main.go                # changed: starts the recorder, and stops it after the server
-geoip/.gitignore                 # new: the place for the country database, like brand/
-compose.yaml, .env.example       # changed: the two settings and the geoip folder
-.dockerignore                    # changed: the geoip folder stays out of the image
+compose.yaml, .env.example       # changed: the new setting
 README.md, docs/deployment.md    # changed: analytics, country, CDN settings, deleting old clicks
 ```
 
@@ -141,13 +139,13 @@ A visit that leads to a destination, from `GET` or a right password:
 
 Each step ends with passing tests.
 
-1. **Data and settings**: migration, queries, the two settings; `Visit` and `Unlock` say which link to count.
+1. **Data and settings**: migration, queries, the new setting; `Visit` and `Unlock` say which link to count.
 2. **Recording** (story 1): what counts, worker, batches, retries, stopping, visitor marks, bots, referring sites, QR mark.
 3. **Figures on the link page** (story 1): ranges, day and hour edges, breakdowns, chart, text table.
 4. **Overview and list** (story 2): all links, tag, top links, clicks column and sorting.
 5. **CSV** (story 3): both files, safe cells, encoding.
 6. **Everyone's figures** (story 4): owner choice, refusals, user removal, delete warning.
-7. **Country** (story 5): header, database, names, warning.
+7. **Country** (story 5): header, names, no list without countries.
 8. **Documentation and final checks**: README, settings, deployment guide, [quickstart.md](quickstart.md).
 
 ## Risks

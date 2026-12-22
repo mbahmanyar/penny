@@ -7,7 +7,7 @@
 **Status**: Draft
 
 **Input**: User description: "005 in prd". Scope taken from `docs/prd.md`: milestone 5 (Analytics), section F, with the
-click rules of section C, the country lookup of "Behind a CDN", and sorting by clicks of section B.
+click rules of section C, the country of "Behind a CDN", and sorting by clicks of section B.
 
 This feature counts visits to short links and shows people what became of them: how many, when, from where, and whether
 they came from a printed code. The terms **visitor**, **user**, **admin**, **operator**, **owner** and **slug** mean the
@@ -140,13 +140,13 @@ the links' pages and in the files. Then remove one user and compare again.
 
 ### User Story 5 - Know the country (Priority: P3)
 
-The operator runs Penny behind a CDN that reports each visitor's country, or gives Penny a country database, or neither.
-Penny works in every case and shows "Unknown" when it cannot tell.
+The operator runs Penny behind a CDN that reports each visitor's country, or without one. Penny works in both cases, and
+leaves countries out when it knows none.
 
 **Why this priority**: Country is one of several breakdowns. All others work without any setup.
 
-**Independent Test**: Visit a link with a country header from a trusted and an untrusted address, then with only the
-database, then with neither, and compare the recorded countries.
+**Independent Test**: Visit a link with a country header from a trusted and an untrusted address, then without one, and
+compare the recorded countries and the page.
 
 **Acceptance Scenarios**:
 
@@ -154,11 +154,10 @@ database, then with neither, and compare the recorded countries.
    recorded.
 2. **Given** a visit from an address that is not trusted, **When** it carries a country header, **Then** the header is
    ignored.
-3. **Given** no usable header and a country database, **When** a visit arrives, **Then** the country is looked up from the
-   visitor's address.
-4. **Given** neither, **When** a visit arrives, **Then** it counts as usual with the country "Unknown".
-5. **Given** the configured database file is missing or unreadable, **When** Penny starts, **Then** it starts, redirects
-   and counts, and the log warns once with the name of the setting.
+3. **Given** no usable header, **When** a visit arrives, **Then** it counts as usual with an unknown country.
+4. **Given** some clicks in the range with a known country and some without, **When** the page opens, **Then** the others
+   appear as "Unknown", so that the parts make up the total.
+5. **Given** no click in the range has a known country, **When** the page opens, **Then** it has no list of countries.
 
 ### Edge Cases
 
@@ -237,14 +236,13 @@ database, then with neither, and compare the recorded countries.
 
 **Country**
 
-- **FR-013**: The country MUST come from the CDN's header if there is one, otherwise from the local country database,
-  otherwise it is "Unknown".
+- **FR-013**: The country MUST come from the CDN's header, and is otherwise "Unknown".
 - **FR-014**: The country header MUST be trusted only under the rules for the visitor-address header of 001. For Cloudflare
   it MUST be known without setup, and the operator MUST be able to name another one.
-- **FR-015**: The country database MUST be optional and supplied by the operator as a file. If it is configured but cannot be
-  read, Penny MUST start without it and warn. The file MUST NOT be part of the repository or the image.
-- **FR-016**: The documentation MUST describe how to get and update the country database with a free account, which CDN
-  settings affect counting, and what deleting old clicks by hand does.
+- **FR-015**: If no click in the figures has a known country, the pages MUST leave out the list of countries. Otherwise clicks
+  without a country MUST appear in it as "Unknown".
+- **FR-016**: The documentation MUST describe how to get the country from the CDN, which CDN settings affect counting, and what
+  deleting old clicks by hand does.
 
 **Figures**
 
@@ -289,7 +287,7 @@ database, then with neither, and compare the recorded countries.
 **Quality**
 
 - **FR-032**: Automated tests MUST cover what counts and what does not, QR visits with and without a password, bots, unique
-  visitors within and across days, the edges of ranges and days with a clock change, the order and trust of country sources,
+  visitors within and across days, the edges of ranges and days with a clock change, the trust of the country header,
   permissions for every figure and file, dropped clicks, retried writes, and writing before a stop. Those that depend on the
   database MUST use a real one.
 - **FR-033**: New and changed pages MUST follow the shared style, keyboard, phone and security rules of 001. Nothing may load
@@ -302,7 +300,6 @@ database, then with neither, and compare the recorded countries.
 - **Visitor mark**: recognises the same browser at the same address within one day, and is useless afterwards.
 - **Link** (from 002): now also has its number of clicks since counting began, without bots.
 - **Range**: the time that figures cover, either the last 24 hours or whole days in the instance time zone.
-- **Country database**: an optional file from the operator that says which country an address belongs to.
 
 ## Success Criteria *(mandatory)*
 
@@ -348,6 +345,4 @@ database, then with neither, and compare the recorded countries.
 
 - Builds on 001 (visitor addresses behind a proxy, settings, shared style), 002 (links, redirects, list), 003 (link page,
   time zone, `?src=qr`, password page) and 004 (what an admin may do with someone else's link).
-- Which country header ArvanCloud sends is an open question in the PRD. Until it is confirmed, the operator names the header
-  or uses the country database.
-- The country database needs a free account with its provider, which the operator creates.
+- Which country header ArvanCloud sends is an open question in the PRD. Until it is confirmed, the operator names the header.

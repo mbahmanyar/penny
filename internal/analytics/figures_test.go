@@ -92,6 +92,10 @@ func wantSum(t *testing.T, f Figures) {
 	}
 	for name, entries := range map[string][]Entry{"countries": f.Countries, "devices": f.Devices, "browsers": f.Browsers,
 		"systems": f.Systems, "sites": f.Sites} {
+		// Without a known country, there are no countries to add up.
+		if name == "countries" && len(entries) == 0 {
+			continue
+		}
 		clicks, share := int64(0), 0.0
 		for _, e := range entries {
 			clicks, share = clicks+e.Clicks, share+e.Share
@@ -299,6 +303,41 @@ func TestTenLargestAndOther(t *testing.T) {
 	exec(t, s.pool, "DELETE FROM clicks WHERE country IN ('XL', 'XM')")
 	f = s.figures(t, Range{})
 	wantText(t, "10 countries", names(f.Countries), "XA 1, XB 1, XC 1, XD 1, XE 1, XF 1, XG 1, XH 1, XI 1, XJ 1")
+}
+
+func TestCountriesNeedAKnownOne(t *testing.T) {
+	s := start(t, 2, tuesday, time.UTC)
+	at := tuesday.Add(-time.Hour)
+	// None of the countries is in the figures of link 1 over 30 days.
+	s.add(t, seen{at: at}, seen{at: at},
+		seen{at: at, country: "DE", bot: true},
+		seen{at: tuesday.Add(-40 * 24 * time.Hour), country: "AT"},
+		seen{at: at, link: 2, country: "FR"})
+	f := s.figures(t, Range{})
+	if f.Clicks != 2 || len(f.Countries) != 0 {
+		t.Errorf("%d clicks from %q, want 2 and no countries", f.Clicks, names(f.Countries))
+	}
+	// The other breakdowns stay, also if they say nothing.
+	wantText(t, "devices", names(f.Devices), "Unknown 2")
+	wantText(t, "browsers", names(f.Browsers), "Unknown 2")
+	wantText(t, "systems", names(f.Systems), "Unknown 2")
+	wantText(t, "sites", names(f.Sites), "None or unknown 2")
+
+	wantText(t, "90 days", names(s.figures(t, Range{Name: Range90Days}).Countries), "Unknown 2, Austria 1")
+	s.add(t, seen{at: at, country: "DE"})
+	wantText(t, "with a country", names(s.figures(t, Range{}).Countries), "Unknown 2, Germany 1")
+}
+
+// Countries that are added up as "Other" count as known too.
+func TestCountriesBelowTheTenth(t *testing.T) {
+	s := start(t, 1, tuesday, time.UTC)
+	at := tuesday.Add(-time.Hour)
+	s.add(t, seen{at: at}, seen{at: at})
+	for _, letter := range "ABCDEFGHIJL" {
+		s.add(t, seen{at: at, country: "X" + string(letter)})
+	}
+	wantText(t, "countries", names(s.figures(t, Range{}).Countries),
+		"Unknown 2, XA 1, XB 1, XC 1, XD 1, XE 1, XF 1, XG 1, XH 1, XI 1, Other 2")
 }
 
 func TestNamesOfValues(t *testing.T) {
@@ -619,7 +658,7 @@ func TestOverviewWithoutDeletedLinks(t *testing.T) {
 	exec(t, s.pool, "UPDATE links SET tags = '{summer}'")
 	for _, days := range []int{0, 5, 40} {
 		at := tuesday.Add(-time.Hour).AddDate(0, 0, -days)
-		s.add(t, seen{link: 1, at: at}, seen{link: 2, at: at, country: "FR", qr: true, visitor: []byte("x")}, seen{link: 2, at: at, bot: true})
+		s.add(t, seen{link: 1, at: at, country: "DE"}, seen{link: 2, at: at, country: "FR", qr: true, visitor: []byte("x")}, seen{link: 2, at: at, bot: true})
 	}
 	exec(t, s.pool, "UPDATE links SET deleted_at = $1 WHERE id = 2", tuesday)
 	for actor, filters := range map[*users.User][]links.Filter{
@@ -628,7 +667,7 @@ func TestOverviewWithoutDeletedLinks(t *testing.T) {
 	} {
 		for _, filter := range filters {
 			f := s.overview(t, *actor, filter, Range{Name: Range90Days})
-			if f.Clicks != 3 || f.Visitors != 1 || f.Bots != 0 || f.FromQR != 0 || top(f) != "link-1 3" || names(f.Countries) != "Unknown 3" {
+			if f.Clicks != 3 || f.Visitors != 1 || f.Bots != 0 || f.FromQR != 0 || top(f) != "link-1 3" || names(f.Countries) != "Germany 3" {
 				t.Errorf("%s, %+v: %+v", actor.Name, filter, f)
 			}
 		}

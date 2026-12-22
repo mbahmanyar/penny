@@ -62,7 +62,7 @@ func newSiteIn(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Locatio
 	}
 	logs := &bytes.Buffer{}
 	log := slog.New(slog.NewJSONHandler(logs, nil))
-	recorder := analytics.NewRecorder(pool, baseURL.Hostname(), zone, nil, log)
+	recorder := analytics.NewRecorder(pool, baseURL.Hostname(), zone, log)
 	t.Cleanup(func() { stopRecorder(recorder) })
 	linkService := links.NewService(pool, baseURL.Hostname(), zone)
 	server, err := New(Options{BaseURL: baseURL, Users: service, Links: linkService, Recorder: recorder,

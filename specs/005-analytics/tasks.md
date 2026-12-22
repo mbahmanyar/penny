@@ -164,9 +164,17 @@ neither, and compare the recorded countries.
 - [X] T041 Run `go mod tidy` and check that `go.mod` gained only the dependencies in plan.md. Extend `internal/web/routes_test.go` to the new routes: signed in only, and a 404 on another host (needs T040)
 - [X] T042 [P] Update `README.md` (what Penny can do now; reading the figures; unique visitors and bots; the CSV) and `docs/deployment.md`: `COUNTRY_HEADER`; turning on the country header at Cloudflare; getting and updating GeoLite2 with a free account and the official `geoipupdate` image, a restart afterwards, deleting old versions within 30 days, and the credit to MaxMind; on Dokploy, which empties the repository folder on each deployment, keeping the file outside it with `GEOIP_DIR=../files/geoip`, and having `geoipupdate` write to that same folder; no caching of short links; deleting old clicks by hand, which leaves the total in the list as it is (FR-016)
 - [X] T043 Have the `browser-check` subagent check the overview, the link page, the list and the delete page in light and dark at 360 pixels, by keyboard, with an automated accessibility check, no console or content policy errors and no request to another site. Fix what it finds in `internal/web/static/` and `internal/web/templates/` (FR-033, SC-010)
-- [X] T044 Follow every step of `specs/005-analytics/quickstart.md`, from a fresh clone and on a copy of a 004 database, including the checks for lost clicks, speed with 1 million clicks, and leaks (SC-001 to SC-007). Left to the maintainer: the CSV in Excel and LibreOffice (row 11), a real GeoLite2 file (row 17) and the timed step (row 19)
+- [X] T044 Follow every step of `specs/005-analytics/quickstart.md`, from a fresh clone and on a copy of a 004 database, including the checks for lost clicks, speed with 1 million clicks, and leaks (SC-001 to SC-007). Left to the maintainer: the CSV in Excel and LibreOffice (row 11) and the timed step (row 19)
 - [X] T045 Compare the result with FR-001 to FR-033 in `specs/005-analytics/spec.md` and fix any gap
 - [X] T046 Run all checks under "Before merging" in `README.md` and see them pass
+
+## Phase 9: Countries only from the CDN
+
+Changed after the feature was finished, at the maintainer's wish. This replaces the database parts of T001, T036 to T040 and T042.
+
+- [X] T047 Remove the country database: the lookup in `internal/analytics/`, `GEOIP_DB_PATH` in `internal/config/`, `cmd/penny/main.go`, `compose.yaml` and `geoip/`, the `maxminddb-golang` dependency, and their tests (FR-013)
+- [X] T048 Leave the list of countries out of both figures pages when no click in the figures has a known country, tests first (FR-015)
+- [X] T049 Run all checks under "Before merging" in `README.md`, look at both pages with and without countries, and start an installation that still has the old settings in `.env`
 
 ---
 
