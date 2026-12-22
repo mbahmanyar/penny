@@ -33,6 +33,26 @@
 </div>
 {{- end}}
 
+{{/* owner-field takes the page's data, with its Actor, Owners and Filter. Only admins get it. */}}
+{{define "owner-field"}}
+{{- if .Actor.IsAdmin}}
+<div class="field">
+  <label for="owner">Show</label>
+  <select id="owner" name="owner">
+    <option value="">My links</option>
+    <option value="all"{{if .Filter.Everyone}} selected{{end}}>All links</option>
+    {{- $found := eq .Filter.OwnerID .Actor.ID}}
+    {{- range .Owners}}{{if ne .ID $.Actor.ID}}
+    <option value="{{.ID}}"{{if eq .ID $.Filter.OwnerID}}{{$found = true}} selected{{end}}>{{.Name}}</option>
+    {{- end}}{{end}}
+    {{- if and .Filter.OwnerID (not $found)}}
+    <option value="{{.Filter.OwnerID}}" selected>Unknown person</option>
+    {{- end}}
+  </select>
+</div>
+{{- end}}
+{{- end}}
+
 {{define "problems"}}
 {{- if .Notice}}
 <p class="notice bad" role="alert">{{.Notice}}</p>

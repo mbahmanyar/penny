@@ -31,19 +31,7 @@
       <option value="clicks-asc"{{if eq $d.Filter.Sort "clicks-asc"}} selected{{end}}>Fewest clicks</option>
     </select>
   </div>
-  {{- if .User.IsAdmin}}
-  <div class="field">
-    <label for="owner">Show</label>
-    <select id="owner" name="owner">
-      <option value="">My links</option>
-      <option value="all"{{if eq $d.Owner "all"}} selected{{end}}>All links</option>
-      {{- $me := .User.ID}}
-      {{- range $d.Owners}}{{if ne .ID $me}}
-      <option value="{{.ID}}"{{if eq .ID $d.Filter.OwnerID}} selected{{end}}>{{.Name}}</option>
-      {{- end}}{{end}}
-    </select>
-  </div>
-  {{- end}}
+  {{- template "owner-field" $d}}
   <button class="button plain without-js" type="submit">Apply</button>
 </form>
 <div id="result" role="status">

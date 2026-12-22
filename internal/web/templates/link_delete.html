@@ -3,7 +3,8 @@
   <h1>Delete this link?</h1>
   <p class="wrap"><strong>{{short .Data.Slug}}</strong></p>
   <p>The short address stops working for good, also where it is printed or already shared. It can never be used again, and this cannot be undone.</p>
-  <p class="muted">To stop it for a while, disable the link instead.</p>
+  <p>The link's figures disappear from all totals and files, also those of past days.</p>
+  <p class="muted">To stop it for a while, disable the link instead. This keeps its figures.</p>
   <div class="actions">
     <form method="post" action="/app/links/{{.Data.ID}}/delete"><button class="button danger" type="submit">Delete link</button></form>
     <a class="button plain" href="/app/links/{{.Data.ID}}">Cancel</a>

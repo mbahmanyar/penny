@@ -125,13 +125,13 @@ and in the files. Then remove one user and compare again.
 
 ### Tests
 
-- [ ] T032 [P] [US4] Test in `internal/analytics/access_test.go`, for the overview, a link's figures and both files: an admin starts with their own links and can choose all or one person's; a user gets only their own, whatever owner is asked for (SC-008); someone else's link is `ErrNotFound` for a user and works for an admin; after a user is removed, the clicks and `click_count` belong to the admin's links unchanged
-- [ ] T033 [P] [US4] Test in `internal/web/access_test.go`: the owner choice appears for admins only, on the overview; for an admin, `all` and a person's ID work on the overview and its file, an `owner` that is not a number counts as not set, and an unknown ID gives no clicks; for a user, `?owner=all` and another person's ID give their own figures and file; someone else's figures and file give the 404 of an unknown ID; the delete page says that the figures disappear and suggests disabling
+- [X] T032 [P] [US4] Test in `internal/analytics/access_test.go`, for the overview, a link's figures and both files: an admin starts with their own links and can choose all or one person's; a user gets only their own, whatever owner is asked for (SC-008); someone else's link is `ErrNotFound` for a user and works for an admin; after a user is removed, the clicks and `click_count` belong to the admin's links unchanged
+- [X] T033 [P] [US4] Test in `internal/web/access_test.go`: the owner choice appears for admins only, on the overview; for an admin, `all` and a person's ID work on the overview and its file, an `owner` that is not a number counts as not set, and an unknown ID gives no clicks; for a user, `?owner=all` and another person's ID give their own figures and file; someone else's figures and file give the 404 of an unknown ID; the delete page says that the figures disappear and suggests disabling
 
 ### Implementation
 
-- [ ] T034 [US4] Read `owner` and add its choice to `internal/web/templates/analytics.html` and `internal/web/analytics.go`, like that of the list, and keep it in the links to the file. Make T032 pass in `internal/analytics/figures.go` and `internal/analytics/csv.go` (FR-028 to FR-030; needs T026, T031, T032, T033)
-- [ ] T035 [US4] Say in `internal/web/templates/link_delete.html` that the link's figures disappear from all totals and files, and that disabling keeps them (FR-031; needs T033)
+- [X] T034 [US4] Read `owner` and add its choice to `internal/web/templates/analytics.html` and `internal/web/analytics.go`, like that of the list, and keep it in the links to the file. Make T032 pass in `internal/analytics/figures.go` and `internal/analytics/csv.go` (FR-028 to FR-030; needs T026, T031, T032, T033)
+- [X] T035 [US4] Say in `internal/web/templates/link_delete.html` that the link's figures disappear from all totals and files, and that disabling keeps them (FR-031; needs T033)
 
 **Checkpoint**: Nobody sees figures that are not theirs.
 

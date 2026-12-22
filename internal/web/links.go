@@ -79,6 +79,17 @@ func listURL(f links.Filter, page int) string {
 	return "/app?" + values.Encode()
 }
 
+// askedOwner is a filter with whose links the address asks for.
+func askedOwner(c *gin.Context) (f links.Filter) {
+	if owner := c.Query("owner"); owner == "all" {
+		f.Everyone = true
+	} else {
+		f.OwnerID, _ = strconv.ParseInt(owner, 10, 64)
+	}
+	return f
+}
+
+// ownerParam is the owner parameter that asks for the same links again.
 func ownerParam(f links.Filter) string {
 	switch {
 	case f.Everyone:
@@ -91,13 +102,9 @@ func ownerParam(f links.Filter) string {
 
 func (s *Server) listLinks(c *gin.Context) {
 	actor, _ := currentUser(c)
-	f := links.Filter{Search: c.Query("q"), Tag: c.Query("tag"), Status: c.Query("status"), Sort: c.Query("sort")}
+	f := askedOwner(c)
+	f.Search, f.Tag, f.Status, f.Sort = c.Query("q"), c.Query("tag"), c.Query("status"), c.Query("sort")
 	f.Page, _ = strconv.Atoi(c.Query("page"))
-	if owner := c.Query("owner"); owner == "all" {
-		f.Everyone = true
-	} else {
-		f.OwnerID, _ = strconv.ParseInt(owner, 10, 64)
-	}
 
 	page, err := s.links.List(c.Request.Context(), actor, f)
 	if err != nil {
@@ -108,17 +115,22 @@ func (s *Server) listLinks(c *gin.Context) {
 		Page: page, Actor: actor, Owner: ownerParam(page.Filter), Done: linkDone[c.Query("done")],
 		Back: listURL(page.Filter, page.Filter.Page),
 	}
-	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, page.Filter); err != nil {
+	if data.Tags, data.Owners, err = s.filterChoices(c, page.Filter); err != nil {
 		s.fail(c, err)
 		return
 	}
-	if actor.IsAdmin() {
-		if data.Owners, err = s.users.ListUsers(c.Request.Context(), actor); err != nil {
-			s.fail(c, err)
-			return
-		}
-	}
 	s.render(c, http.StatusOK, "links.html", view{Title: "Links", Data: data})
+}
+
+// filterChoices returns what tag-field and owner-field offer: the tags of the
+// chosen owner, and everyone for an admin.
+func (s *Server) filterChoices(c *gin.Context, f links.Filter) (tags []string, owners []users.User, err error) {
+	actor, _ := currentUser(c)
+	if tags, err = s.links.Tags(c.Request.Context(), actor, f); err != nil || !actor.IsAdmin() {
+		return tags, nil, err
+	}
+	owners, err = s.users.ListUsers(c.Request.Context(), actor)
+	return tags, owners, err
 }
 
 type linkFormData struct {
@@ -433,7 +445,7 @@ func (s *Server) renderLinkPage(c *gin.Context, status int, link links.Link, f f
 	}
 	asked := askedRange(c)
 	figures, err := s.analytics.OfLink(c.Request.Context(), actor, link.ID, asked)
-	if data.Stats, err = newFiguresSection(asked, figures, err, linkPath(link.ID)+"/clicks.csv", ""); err != nil {
+	if data.Stats, err = newFiguresSection(asked, figures, err, linkPath(link.ID)+"/clicks.csv", links.Filter{}); err != nil {
 		s.refused(c, err)
 		return
 	}

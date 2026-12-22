@@ -6,6 +6,7 @@
   <form class="filters range" method="get" action="/app/analytics">
     {{- template "range-fields" $d.Stats}}
     {{- template "tag-field" $d}}
+    {{- template "owner-field" $d}}
     <button class="button plain" type="submit">Show</button>
   </form>
   {{- with $d.Stats.Figures}}

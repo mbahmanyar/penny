@@ -23,11 +23,13 @@ func askedRange(c *gin.Context) analytics.Range {
 
 type overviewData struct {
 	Filter links.Filter // as it was applied
+	Actor  users.User   // who is looking
+	Owners []users.User
 	Tags   []string
 	Stats  figuresSection
 }
 
-// overview shows the figures of all of the person's links together.
+// overview shows the figures of the chosen links together.
 func (s *Server) overview(c *gin.Context) {
 	actor, _ := currentUser(c)
 	filter := overviewFilter(c)
@@ -35,7 +37,7 @@ func (s *Server) overview(c *gin.Context) {
 	s.renderOverview(c, filter, figures, err)
 }
 
-// overviewFile sends the clicks of all of the person's links as a file.
+// overviewFile sends the clicks on the chosen links as a file.
 func (s *Server) overviewFile(c *gin.Context) {
 	actor, _ := currentUser(c)
 	filter := overviewFilter(c)
@@ -78,19 +80,21 @@ func sendFile(c *gin.Context, about string, f analytics.File) {
 // overviewFilter is the filter in the address, as it is applied.
 func overviewFilter(c *gin.Context) links.Filter {
 	actor, _ := currentUser(c)
-	return links.Filter{Tag: c.Query("tag")}.Clean(actor)
+	f := askedOwner(c)
+	f.Tag = c.Query("tag")
+	return f.Clean(actor)
 }
 
 // renderOverview shows the page with the service's answer for the range in the
 // address.
 func (s *Server) renderOverview(c *gin.Context, filter links.Filter, figures analytics.Figures, err error) {
 	actor, _ := currentUser(c)
-	data := overviewData{Filter: filter}
-	if data.Stats, err = newFiguresSection(askedRange(c), figures, err, "/app/analytics.csv", filter.Tag); err != nil {
+	data := overviewData{Filter: filter, Actor: actor}
+	if data.Stats, err = newFiguresSection(askedRange(c), figures, err, "/app/analytics.csv", filter); err != nil {
 		s.fail(c, err)
 		return
 	}
-	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, data.Filter); err != nil {
+	if data.Tags, data.Owners, err = s.filterChoices(c, filter); err != nil {
 		s.fail(c, err)
 		return
 	}
@@ -125,8 +129,9 @@ func (s figuresSection) dayField(name, label string) field {
 
 // newFiguresSection turns the service's answer for a range into what a page
 // shows. A refused range gives the problems and no figures. Any other error
-// comes back. The page offers the file at filePath for the same range and tag.
-func newFiguresSection(asked analytics.Range, f analytics.Figures, err error, filePath, tag string) (figuresSection, error) {
+// comes back. The page offers the file at filePath for the same range, and for
+// the tag and owner of the filter as it was applied.
+func newFiguresSection(asked analytics.Range, f analytics.Figures, err error, filePath string, filter links.Filter) (figuresSection, error) {
 	out := figuresSection{form: form{Values: map[string][]string{"from": {asked.From}, "to": {asked.To}}}}
 	var problems users.FieldErrors
 	switch {
@@ -141,8 +146,11 @@ func newFiguresSection(asked analytics.Range, f analytics.Figures, err error, fi
 		}
 		query := rangeQuery(out.Range, out.Values)
 		view := newFiguresView(f, query.Encode())
-		if tag != "" {
-			query.Set("tag", tag)
+		if filter.Tag != "" {
+			query.Set("tag", filter.Tag)
+		}
+		if owner := ownerParam(filter); owner != "" {
+			query.Set("owner", owner)
 		}
 		view.FileURL = filePath + "?" + query.Encode()
 		out.Figures = &view
@@ -167,7 +175,7 @@ type figuresView struct {
 	Unit             string // what a row of the chart covers: "Hour" or "Day"
 	Rows             []chartRow
 	Breakdowns       []breakdown
-	FileURL          string // the file for the same range and tag
+	FileURL          string // the file for the same range and filter
 }
 
 // chartRow is one hour or day of the chart, and a row of its table.
