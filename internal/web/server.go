@@ -26,6 +26,8 @@ type Options struct {
 	Links   *links.Service
 	// Recorder counts visits to short links.
 	Recorder *analytics.Recorder
+	// Analytics reads what was counted.
+	Analytics *analytics.Service
 	// RootRedirect is where the bare domain leads. Empty means the dashboard.
 	RootRedirect string
 	// TimeZone is the instance time zone, in which times are shown.
@@ -45,6 +47,7 @@ type Server struct {
 	users       *users.Service
 	links       *links.Service
 	recorder    *analytics.Recorder
+	analytics   *analytics.Service
 	root        string
 	zone        *time.Location
 	ping        func(context.Context) error
@@ -60,7 +63,7 @@ type Server struct {
 func New(o Options) (*Server, error) {
 	s := &Server{
 		baseURL: o.BaseURL, https: o.BaseURL.Scheme == "https",
-		users: o.Users, links: o.Links, recorder: o.Recorder,
+		users: o.Users, links: o.Links, recorder: o.Recorder, analytics: o.Analytics,
 		root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
 	}

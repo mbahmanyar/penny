@@ -393,6 +393,7 @@ type linkPageData struct {
 	Warning   string // why the code should not be printed, or ""
 	Sizes     []int
 	Done      string
+	Stats     figuresSection
 }
 
 // FallbackAlone is shown beside a fallback address without an expiry.
@@ -430,5 +431,16 @@ func (s *Server) renderLinkPage(c *gin.Context, status int, link links.Link, f f
 	if link.Held() {
 		data.Held = s.heldText(link)
 	}
-	s.render(c, status, "link.html", view{Title: title, Data: data})
+	asked := askedRange(c)
+	figures, err := s.analytics.OfLink(c.Request.Context(), actor, link.ID, asked)
+	if data.Stats, err = newFiguresSection(asked, figures, err); err != nil {
+		s.refused(c, err)
+		return
+	}
+	if data.Stats.Problems != nil {
+		status = http.StatusUnprocessableEntity
+	}
+	s.render(c, status, "link.html", view{
+		Title: title, Data: data, Chart: data.Stats.Figures != nil && data.Stats.Figures.Clicks > 0,
+	})
 }

@@ -1,0 +1,69 @@
+{{/* The range fields and the figures of one link or of several. The page puts the fields in a form of its own. */}}
+{{define "range-fields"}}
+<div class="field">
+  <label for="range">Range</label>
+  <select id="range" name="range">
+    <option value="24h"{{if eq .Range "24h"}} selected{{end}}>Last 24 hours</option>
+    <option value="7d"{{if eq .Range "7d"}} selected{{end}}>Last 7 days</option>
+    <option value="30d"{{if eq .Range "30d"}} selected{{end}}>Last 30 days</option>
+    <option value="90d"{{if eq .Range "90d"}} selected{{end}}>Last 90 days</option>
+    <option value="custom"{{if eq .Range "custom"}} selected{{end}}>Custom range</option>
+  </select>
+</div>
+{{- template "field" .FromField}}
+{{- template "field" .ToField}}
+{{- end}}
+
+{{define "figures"}}
+<p class="hint">Days and hours are in {{zone}}.</p>
+<dl class="totals">
+  <div>
+    <dt>Total clicks</dt>
+    <dd>{{.Clicks}}</dd>
+  </div>
+  <div>
+    <dt>Unique visitors</dt>
+    <dd>{{.Visitors}}</dd>
+  </div>
+</dl>
+<p class="hint">Unique visitors are an estimate. Each is counted once a day, so someone who comes back on another day counts again.</p>
+{{- with .BotNote}}
+<p>{{.}}</p>
+{{- end}}
+{{- if not .Clicks}}
+<p>There were no clicks in this time.</p>
+{{- else}}
+<h3>Clicks over time</h3>
+<div class="chart" data-chart aria-hidden="true"></div>
+{{- /* Open, so that the numbers are in view unless chart.js draws them. */}}
+<details class="table" open data-chart-table>
+  <summary>Show as a table</summary>
+  <table class="numbers">
+    <thead>
+      <tr><th scope="col">{{.Unit}}</th><th scope="col">Clicks</th></tr>
+    </thead>
+    <tbody>
+      {{- range .Rows}}
+      <tr data-tick="{{.Tick}}" data-clicks="{{.Clicks}}"><th scope="row">{{.Label}}</th><td>{{.Clicks}}</td></tr>
+      {{- end}}
+    </tbody>
+  </table>
+</details>
+<div class="breakdowns">
+  {{- range .Breakdowns}}
+  <div>
+    <h3>{{.Title}}</h3>
+    <ul class="shares">
+      {{- range .Bars}}
+      <li>
+        <span class="share-name">{{.Name}}</span>
+        <span class="share-number">{{.Text}}</span>
+        <svg class="share" aria-hidden="true" focusable="false"><rect width="{{.Length}}%" height="100%"/></svg>
+      </li>
+      {{- end}}
+    </ul>
+  </div>
+  {{- end}}
+</div>
+{{- end}}
+{{- end}}
