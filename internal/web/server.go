@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/analytics"
 	"penny/internal/config"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -23,6 +24,8 @@ type Options struct {
 	BaseURL *url.URL
 	Users   *users.Service
 	Links   *links.Service
+	// Recorder counts visits to short links.
+	Recorder *analytics.Recorder
 	// RootRedirect is where the bare domain leads. Empty means the dashboard.
 	RootRedirect string
 	// TimeZone is the instance time zone, in which times are shown.
@@ -41,6 +44,7 @@ type Server struct {
 	https       bool
 	users       *users.Service
 	links       *links.Service
+	recorder    *analytics.Recorder
 	root        string
 	zone        *time.Location
 	ping        func(context.Context) error
@@ -56,7 +60,8 @@ type Server struct {
 func New(o Options) (*Server, error) {
 	s := &Server{
 		baseURL: o.BaseURL, https: o.BaseURL.Scheme == "https",
-		users: o.Users, links: o.Links, root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
+		users: o.Users, links: o.Links, recorder: o.Recorder,
+		root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
 	}
 	if s.zone == nil {

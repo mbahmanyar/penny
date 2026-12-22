@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/analytics"
 	"penny/internal/attempts"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -28,9 +29,24 @@ func (s *Server) followLink(c *gin.Context) {
 	arrival, err := s.links.Visit(ctx, c.Param("slug"), proof)
 	if err == nil {
 		s.sendAway(c, http.StatusFound, arrival.Address)
+		s.countVisit(c, arrival)
 		return
 	}
 	s.visitFailed(c, err)
+}
+
+// countVisit hands over a visit to be recorded. Call it after the redirect is
+// written. It never waits, and keeps nothing of the request.
+func (s *Server) countVisit(c *gin.Context, arrival links.Arrival) {
+	if arrival.LinkID == 0 || c.Request.Method == http.MethodHead {
+		return
+	}
+	address, _ := s.visitorAddress(c)
+	src := c.Request.URL.Query()["src"]
+	s.recorder.Record(analytics.Visit{
+		Time: time.Now(), LinkID: arrival.LinkID, Address: address, BrowserName: c.Request.UserAgent(),
+		Referrer: c.Request.Referer(), Host: c.Request.Host, QR: len(src) == 1 && src[0] == "qr",
+	})
 }
 
 // unlockWait covers the lookup and a password check that may wait for a slot.
@@ -51,6 +67,7 @@ func (s *Server) unlockLink(c *gin.Context) {
 			s.setUnlockCookie(c, c.Param("slug"), proof)
 		}
 		s.sendAway(c, http.StatusSeeOther, arrival.Address)
+		s.countVisit(c, arrival)
 	case errors.As(err, &limit):
 		s.passwordPage(c, http.StatusTooManyRequests, form{Notice: tooMany(c, limit)})
 	case errors.Is(err, links.ErrWrongPassword):

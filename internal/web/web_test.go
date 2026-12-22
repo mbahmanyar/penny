@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"penny/internal/analytics"
 	"penny/internal/db/dbtest"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -60,8 +61,11 @@ func newSiteIn(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Locatio
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
+	log := slog.New(slog.NewJSONHandler(logs, nil))
+	recorder := analytics.NewRecorder(pool, baseURL.Hostname(), zone, log)
+	t.Cleanup(func() { stopRecorder(recorder) })
 	server, err := New(Options{BaseURL: baseURL, Users: service, Links: links.NewService(pool, baseURL.Hostname(), zone),
-		TimeZone: zone, Ping: pool.Ping, Log: slog.New(slog.NewJSONHandler(logs, nil))})
+		Recorder: recorder, TimeZone: zone, Ping: pool.Ping, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}

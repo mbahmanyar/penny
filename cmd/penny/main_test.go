@@ -2,10 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"net"
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"penny/internal/db/dbtest"
 	"penny/internal/users"
@@ -13,18 +19,22 @@ import (
 
 func TestMain(m *testing.M) { os.Exit(dbtest.Main(m)) }
 
+func settingsFor(pool *pgxpool.Pool) map[string]string {
+	connection := pool.Config().ConnConfig
+	return map[string]string{
+		"BASE_URL": "https://links.example.com",
+		// ConnString still names the database that the tests started from.
+		"DATABASE_URL": strings.Replace(connection.ConnString(), "/postgres?", "/"+connection.Database+"?", 1),
+	}
+}
+
 func TestResetPassword(t *testing.T) {
 	pool := dbtest.Pool(t)
 	if _, err := pool.Exec(t.Context(), `INSERT INTO users (email, name, role, password_hash, deactivated_at) VALUES
 		('admin@example.com', 'Admin', 'admin', 'x', NULL), ('gone@example.com', 'Gone', 'user', 'x', now())`); err != nil {
 		t.Fatal(err)
 	}
-	settings := map[string]string{
-		"BASE_URL":     "https://links.example.com",
-		"DATABASE_URL": pool.Config().ConnConfig.ConnString(),
-	}
-	// ConnString still names the database that the tests started from.
-	settings["DATABASE_URL"] = strings.Replace(settings["DATABASE_URL"], "/postgres?", "/"+pool.Config().ConnConfig.Database+"?", 1)
+	settings := settingsFor(pool)
 
 	for _, tc := range []struct {
 		name string
@@ -69,5 +79,64 @@ func TestInvalidSettingsStopTheServer(t *testing.T) {
 	code := run(t.Context(), nil, func(string) string { return "" }, &stdout, &stderr)
 	if code != 1 || !strings.Contains(stderr.String(), "BASE_URL") || !strings.Contains(stderr.String(), "DATABASE_URL") {
 		t.Errorf("exit code %d, stderr %q", code, stderr.String())
+	}
+}
+
+func TestStoppingWritesClicks(t *testing.T) {
+	pool := dbtest.Pool(t)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO users (email, name, role, password_hash) VALUES ('a@example.com', 'A', 'admin', 'x');
+		INSERT INTO links (user_id, slug, destination) VALUES (1, 'sale', 'https://example.com')`); err != nil {
+		t.Fatal(err)
+	}
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	if err := free.Close(); err != nil {
+		t.Fatal(err)
+	}
+	settings := settingsFor(pool)
+	settings["LISTEN_ADDR"] = address
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	var stdout, stderr bytes.Buffer
+	code := make(chan int, 1)
+	go func() { code <- run(ctx, nil, func(name string) string { return settings[name] }, &stdout, &stderr) }()
+
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/sale", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("User-Agent", "Acme/1.0") // Go's own name counts as a bot
+	visits := 0
+	for deadline := time.Now().Add(20 * time.Second); visits < 3; {
+		res, err := client.Do(r)
+		if err != nil {
+			if time.Now().After(deadline) {
+				t.Fatal(err)
+			}
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusFound {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+		visits++
+	}
+	client.CloseIdleConnections()
+	stop()
+	if got := <-code; got != 0 {
+		t.Errorf("exit code %d, stderr %q", got, stderr.String())
+	}
+	var clicks, total int
+	if err := pool.QueryRow(t.Context(), "SELECT (SELECT count(*) FROM clicks), click_count FROM links").Scan(&clicks, &total); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != visits || total != visits {
+		t.Errorf("%d clicks and a total of %d, want %d", clicks, total, visits)
 	}
 }
