@@ -12,6 +12,7 @@ import (
 
 	"penny/internal/destination"
 	"penny/internal/links"
+	"penny/internal/qrcode"
 	"penny/internal/users"
 )
 
@@ -116,6 +117,35 @@ type linkFormData struct {
 	Tags    []string // suggestions
 	Preview preview
 	Done    string
+	// PasswordTyped says that a password was typed in a form that came back
+	// with problems. It is never sent back, so it must be entered again.
+	PasswordTyped bool
+}
+
+// PasswordField is the link password input. It is a text field, so that the
+// owner sees what they will pass on, and it is never filled in.
+func (d linkFormData) PasswordField() field {
+	hint := "Visitors must enter it before they arrive. Leave it empty for no password."
+	switch {
+	case d.PasswordTyped:
+		hint = "Enter the new password again."
+	case d.Link.HasPassword:
+		hint = "A password is set. It is never shown. Leave this empty to keep it."
+	}
+	out := d.Optional("password", "Password (optional)", hint)
+	out.Value = ""
+	return out
+}
+
+// fallbackAlone explains a fallback address that is saved without an expiry.
+const fallbackAlone = "This has no effect until an expiry is set."
+
+// FallbackHint explains the fallback field, and warns when it has no effect.
+func (d linkFormData) FallbackHint() string {
+	if strings.TrimSpace(d.Values.Get("fallback_url")) != "" && strings.TrimSpace(d.Values.Get("expires_at")) == "" {
+		return fallbackAlone
+	}
+	return "Where visitors go once the link has expired, for example a page with current offers."
 }
 
 // preview is where visitors would be sent, or a hint.
@@ -128,6 +158,8 @@ func linkInput(values url.Values) links.Input {
 			Source: values.Get("utm_source"), Medium: values.Get("utm_medium"), Campaign: values.Get("utm_campaign"),
 			Term: values.Get("utm_term"), Content: values.Get("utm_content"),
 		},
+		Expires: values.Get("expires_at"), Fallback: values.Get("fallback_url"),
+		Password: values.Get("password"), RemovePassword: values.Get("remove_password") == "1",
 	}
 }
 
@@ -137,6 +169,7 @@ func (s *Server) renderLinkForm(c *gin.Context, status int, link links.Link, f f
 	data := linkFormData{
 		form: f, Link: link, Own: link.ID == 0 || link.OwnerID == actor.ID,
 		Preview: s.preview(f.Values), Done: linkDone[c.Query("done")],
+		PasswordTyped: f.Values.Get("password") != "",
 	}
 	filter := links.Filter{}
 	if !data.Own { // suggest the owner's tags, not the admin's
@@ -168,7 +201,7 @@ func (s *Server) createLink(c *gin.Context) {
 	case err != nil:
 		s.refused(c, err)
 	default:
-		c.Redirect(http.StatusSeeOther, editPath(link.ID)+"?done=created")
+		c.Redirect(http.StatusSeeOther, linkPath(link.ID)+"?done=created")
 	}
 }
 
@@ -198,7 +231,10 @@ func (s *Server) editLinkForm(c *gin.Context) {
 	if !ok {
 		return
 	}
-	values := url.Values{"destination": {link.Destination}, "title": {link.Title}, "tags": {strings.Join(link.Tags, ", ")}}
+	values := url.Values{
+		"destination": {link.Destination}, "title": {link.Title}, "tags": {strings.Join(link.Tags, ", ")},
+		"expires_at": {links.ExpiryText(link.ExpiresAt, s.zone)}, "fallback_url": {link.FallbackURL},
+	}
 	for _, p := range link.UTM.Params() {
 		values.Set(p.Name, p.Value)
 	}
@@ -219,7 +255,7 @@ func (s *Server) editLink(c *gin.Context) {
 	case err != nil:
 		s.refused(c, err)
 	default:
-		c.Redirect(http.StatusSeeOther, editPath(link.ID)+"?done=saved")
+		c.Redirect(http.StatusSeeOther, linkPath(link.ID)+"?done=saved")
 	}
 }
 
@@ -283,4 +319,36 @@ func (s *Server) pathLink(c *gin.Context) (links.Link, bool) {
 	return link, true
 }
 
-func editPath(id int64) string { return "/app/links/" + strconv.FormatInt(id, 10) + "/edit" }
+func linkPath(id int64) string { return "/app/links/" + strconv.FormatInt(id, 10) }
+
+type linkPageData struct {
+	Link    links.Link
+	Own     bool
+	Address string // where visitors arrive
+	QRText  string // what the QR code contains
+	Warning string // why the code should not be printed, or ""
+	Sizes   []int
+	Done    string
+}
+
+// FallbackAlone is shown beside a fallback address without an expiry.
+func (linkPageData) FallbackAlone() string { return fallbackAlone }
+
+// showLink is the link's own page, with its QR code.
+func (s *Server) showLink(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
+	}
+	actor, _ := currentUser(c)
+	data := linkPageData{
+		Link: link, Own: link.OwnerID == actor.ID, Address: destination.Final(link.Destination, link.UTM),
+		QRText: qrcode.Content(s.baseURL, link.Slug), Warning: qrcode.PrintWarning(s.baseURL), Sizes: qrcode.Sizes,
+		Done: linkDone[c.Query("done")],
+	}
+	title := link.Title
+	if title == "" {
+		title = link.Slug
+	}
+	s.render(c, http.StatusOK, "link.html", view{Title: title, Data: data})
+}

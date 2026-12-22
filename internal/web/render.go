@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/links"
 	"penny/internal/users"
 )
 
@@ -37,6 +39,7 @@ type field struct {
 
 	Optional bool
 	List     string // the ID of a list of suggestions
+	Step     string // for a date and time: "60" means whole minutes
 }
 
 // Field prepares one input. A password is never sent back to the browser.
@@ -55,6 +58,13 @@ func (f form) Optional(name, label, hint string) field {
 	return out
 }
 
+// Moment is an optional date and time, to the minute.
+func (f form) Moment(name, label, hint string) field {
+	out := f.Optional(name, label, hint)
+	out.Type, out.Step = "datetime-local", "60"
+	return out
+}
+
 // Suggest is Optional with a list of suggestions.
 func (f form) Suggest(name, label, hint, list string) field {
 	out := f.Optional(name, label, hint)
@@ -62,9 +72,19 @@ func (f form) Suggest(name, label, hint, list string) field {
 	return out
 }
 
-func parseTemplates(assets *assets, shortAddress func(string) string) (map[string]*template.Template, error) {
+// timeFormat is how dates and times appear on pages, in the instance time zone.
+const timeFormat = "2 Jan 2006, 15:04"
+
+func parseTemplates(assets *assets, shortAddress func(string) string, zone *time.Location) (map[string]*template.Template, error) {
 	base, err := template.New("layout.html").Funcs(template.FuncMap{
 		"asset": assets.url, "hasAsset": assets.has, "logo": assets.logo, "short": shortAddress,
+		// when shows a moment in the instance time zone.
+		"when": func(t time.Time) string { return t.In(zone).Format(timeFormat) },
+		"day":  func(t time.Time) string { return t.In(zone).Format("2 Jan 2006") },
+		// isoDay is the same day for a <time> element.
+		"isoDay": func(t time.Time) string { return t.In(zone).Format(time.DateOnly) },
+		"zone":   zone.String,
+		"status": func(l links.Link) string { return l.Status(time.Now()) },
 	}).
 		ParseFS(templateFiles, "templates/layout.html", "templates/partials.html")
 	if err != nil {

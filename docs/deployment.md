@@ -166,7 +166,16 @@ Allow only those ranges in the firewall here too.
 - **Browser challenges**: off for short links. They break link previews and programs.
 - **HTTPS to the server**: on, with the certificate checked. Cloudflare calls this "Full (strict)".
 
+## Time zone
+
+Set `TIMEZONE` in `.env` to the time zone that your team works in, such as `Europe/Berlin`, before anyone sets an expiry. Expiry
+times are entered and shown in it, and it defaults to UTC. Changing it later does not move existing expiries: they stay at the
+same moment and are shown in the new time zone.
+
 ## Changing the domain
+
+QR codes contain the domain. Choose the domain before printing anything, because a printed code leads there for as long as the
+paper exists.
 
 Set `BASE_URL` to the new address and start Penny again. New short addresses use it, and everyone has to log in once more.
 

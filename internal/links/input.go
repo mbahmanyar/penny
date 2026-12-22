@@ -1,6 +1,7 @@
 package links
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"unicode"
@@ -23,7 +24,30 @@ type Input struct {
 	Title       string
 	Tags        string // separated by commas
 	UTM         destination.UTM
+	// Expires is typed as ExpiryLayout in the instance time zone; empty means
+	// none. Fallback is where visitors go once the link has expired.
+	Expires  string
+	Fallback string
+	// Password is a new link password, used exactly as typed. Empty keeps the
+	// current one. RemovePassword removes it, when editing.
+	Password       string
+	RemovePassword bool
 }
+
+// hashPassword returns the hash of a new password, or nil if none was typed.
+// It runs before any transaction, since hashing takes a while.
+func (s *Service) hashPassword(ctx context.Context, in Input) (*string, error) {
+	if in.Password == "" {
+		return nil, nil
+	}
+	hash, err := s.hasher.Hash(ctx, in.Password)
+	if err != nil {
+		return nil, err
+	}
+	return &hash, nil
+}
+
+const pastExpiry = "Choose a time in the future."
 
 // clean checks the input, apart from the slug, and returns it as it is stored.
 func (s *Service) clean(in Input) (Link, users.FieldErrors) {
@@ -52,6 +76,26 @@ func (s *Service) clean(in Input) (Link, users.FieldErrors) {
 			problems[p.Name] = text
 		}
 	}
+
+	if link.ExpiresAt, text = readExpiry(in.Expires, s.zone); text != "" {
+		problems["expires_at"] = text
+	}
+	// A fallback address follows the rules of a destination. It is kept even
+	// without an expiry, so that removing one for a while does not lose it.
+	if link.FallbackURL = strings.TrimSpace(in.Fallback); link.FallbackURL != "" {
+		if text := destination.Check(link.FallbackURL, s.ownHost); text != "" {
+			problems["fallback_url"] = text
+		}
+	}
+	switch {
+	case in.Password != "" && in.RemovePassword:
+		problems["password"] = "Either enter a new password or remove the current one, not both."
+	case in.Password != "":
+		if text := passwordProblem(in.Password); text != "" {
+			problems["password"] = text
+		}
+	}
+	link.HasPassword = in.Password != ""
 	return link, problems
 }
 

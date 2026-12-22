@@ -14,7 +14,7 @@ const goodPassword = "correct horse battery"
 // addUser creates an account that can sign in, and returns it.
 func addUser(t *testing.T, s *Service, email, role string) User {
 	t.Helper()
-	hash, err := s.hasher.hash(t.Context(), goodPassword)
+	hash, err := s.hasher.Hash(t.Context(), goodPassword)
 	if err != nil {
 		t.Fatal(err)
 	}

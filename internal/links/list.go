@@ -16,6 +16,7 @@ const PageSize = 25
 const (
 	StatusActive   = "active"
 	StatusDisabled = "disabled"
+	StatusExpired  = "expired"
 
 	SortOldest    = "oldest"
 	SortTitle     = "title"
@@ -38,7 +39,7 @@ type Filter struct {
 // Clean returns the filter as it is applied for this person.
 func (f Filter) Clean(actor users.User) Filter {
 	f.Search, f.Tag = searchable(f.Search), cleanTag(searchable(f.Tag))
-	if f.Status != StatusActive && f.Status != StatusDisabled {
+	if f.Status != StatusActive && f.Status != StatusDisabled && f.Status != StatusExpired {
 		f.Status = ""
 	}
 	if f.Sort != SortOldest && f.Sort != SortTitle && f.Sort != SortTitleDesc {
@@ -82,8 +83,9 @@ type Page struct {
 // List returns the links that match the filter and that this person may see.
 func (s *Service) List(ctx context.Context, actor users.User, f Filter) (Page, error) {
 	f = f.Clean(actor)
+	now := s.now()
 	total, err := s.queries.CountLinks(ctx, sqlc.CountLinksParams{
-		OwnerID: f.owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status,
+		OwnerID: f.owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Now: now,
 	})
 	if err != nil {
 		return Page{}, err
@@ -93,7 +95,7 @@ func (s *Service) List(ctx context.Context, actor users.User, f Filter) (Page, e
 	page.Filter = f
 
 	rows, err := s.queries.ListLinks(ctx, sqlc.ListLinksParams{
-		OwnerID: f.owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Sort: f.Sort,
+		OwnerID: f.owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Now: now, Sort: f.Sort,
 		Skip: int64(f.Page-1) * PageSize, PageSize: PageSize,
 	})
 	if err != nil {

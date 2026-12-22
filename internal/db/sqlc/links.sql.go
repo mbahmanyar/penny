@@ -20,7 +20,10 @@ WHERE l.deleted_at IS NULL
   AND ($2::text = '' OR strpos(l.slug, lower($2)) > 0
        OR strpos(lower(l.title), lower($2)) > 0 OR strpos(lower(l.destination), lower($2)) > 0)
   AND ($3::text = '' OR $3 = ANY (l.tags))
-  AND ($4::text = '' OR ($4 = 'disabled') = (l.disabled_at IS NOT NULL))
+  AND ($4::text = ''
+       OR ($4 = 'disabled' AND l.disabled_at IS NOT NULL)
+       OR ($4 = 'expired' AND l.disabled_at IS NULL AND l.expires_at <= $5::timestamptz)
+       OR ($4 = 'active' AND l.disabled_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > $5::timestamptz)))
 `
 
 type CountLinksParams struct {
@@ -28,6 +31,7 @@ type CountLinksParams struct {
 	Search  string
 	Tag     string
 	Status  string
+	Now     time.Time
 }
 
 // The conditions are the same as in ListLinks.
@@ -37,6 +41,7 @@ func (q *Queries) CountLinks(ctx context.Context, arg CountLinksParams) (int64, 
 		arg.Search,
 		arg.Tag,
 		arg.Status,
+		arg.Now,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -44,19 +49,22 @@ func (q *Queries) CountLinks(ctx context.Context, arg CountLinksParams) (int64, 
 }
 
 const createLink = `-- name: CreateLink :one
-INSERT INTO links (user_id, slug, destination, title, tags, utm)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO links (user_id, slug, destination, title, tags, utm, expires_at, fallback_url, password_hash)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (slug) DO NOTHING
-RETURNING id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at
+RETURNING id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash
 `
 
 type CreateLinkParams struct {
-	UserID      int64
-	Slug        string
-	Destination string
-	Title       string
-	Tags        []string
-	Utm         destination.UTM
+	UserID       int64
+	Slug         string
+	Destination  string
+	Title        string
+	Tags         []string
+	Utm          destination.UTM
+	ExpiresAt    *time.Time
+	FallbackUrl  string
+	PasswordHash *string
 }
 
 // Returns nothing if the slug was ever used.
@@ -68,6 +76,9 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (Link, e
 		arg.Title,
 		arg.Tags,
 		arg.Utm,
+		arg.ExpiresAt,
+		arg.FallbackUrl,
+		arg.PasswordHash,
 	)
 	var i Link
 	err := row.Scan(
@@ -81,6 +92,9 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (Link, e
 		&i.DisabledAt,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.ExpiresAt,
+		&i.FallbackUrl,
+		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -100,7 +114,7 @@ func (q *Queries) DeleteLink(ctx context.Context, arg DeleteLinkParams) error {
 }
 
 const getLink = `-- name: GetLink :one
-SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, u.name AS owner_name
+SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, u.name AS owner_name
 FROM links l
 JOIN users u ON u.id = l.user_id
 WHERE l.id = $1 AND l.deleted_at IS NULL AND (l.user_id = $2 OR $3::boolean)
@@ -131,13 +145,16 @@ func (q *Queries) GetLink(ctx context.Context, arg GetLinkParams) (GetLinkRow, e
 		&i.Link.DisabledAt,
 		&i.Link.CreatedAt,
 		&i.Link.DeletedAt,
+		&i.Link.ExpiresAt,
+		&i.Link.FallbackUrl,
+		&i.Link.PasswordHash,
 		&i.OwnerName,
 	)
 	return i, err
 }
 
 const getLinkBySlug = `-- name: GetLinkBySlug :one
-SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at FROM links WHERE slug = $1 AND deleted_at IS NULL
+SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash FROM links WHERE slug = $1 AND deleted_at IS NULL
 `
 
 // For visitors. Everything else must check who is asking.
@@ -155,12 +172,15 @@ func (q *Queries) GetLinkBySlug(ctx context.Context, slug string) (Link, error) 
 		&i.DisabledAt,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.ExpiresAt,
+		&i.FallbackUrl,
+		&i.PasswordHash,
 	)
 	return i, err
 }
 
 const listLinks = `-- name: ListLinks :many
-SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, u.name AS owner_name
+SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, u.name AS owner_name
 FROM links l
 JOIN users u ON u.id = l.user_id
 WHERE l.deleted_at IS NULL
@@ -168,15 +188,18 @@ WHERE l.deleted_at IS NULL
   AND ($2::text = '' OR strpos(l.slug, lower($2)) > 0
        OR strpos(lower(l.title), lower($2)) > 0 OR strpos(lower(l.destination), lower($2)) > 0)
   AND ($3::text = '' OR $3 = ANY (l.tags))
-  AND ($4::text = '' OR ($4 = 'disabled') = (l.disabled_at IS NOT NULL))
+  AND ($4::text = ''
+       OR ($4 = 'disabled' AND l.disabled_at IS NOT NULL)
+       OR ($4 = 'expired' AND l.disabled_at IS NULL AND l.expires_at <= $5::timestamptz)
+       OR ($4 = 'active' AND l.disabled_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > $5::timestamptz)))
 ORDER BY
-  CASE WHEN $5::text IN ('title', 'title-desc') THEN l.title = '' END,
-  CASE WHEN $5 = 'title' THEN lower(l.title) END,
-  CASE WHEN $5 = 'title-desc' THEN lower(l.title) END DESC,
-  CASE WHEN $5 = 'oldest' THEN l.created_at END,
-  CASE WHEN $5 = 'oldest' THEN l.id END,
+  CASE WHEN $6::text IN ('title', 'title-desc') THEN l.title = '' END,
+  CASE WHEN $6 = 'title' THEN lower(l.title) END,
+  CASE WHEN $6 = 'title-desc' THEN lower(l.title) END DESC,
+  CASE WHEN $6 = 'oldest' THEN l.created_at END,
+  CASE WHEN $6 = 'oldest' THEN l.id END,
   l.created_at DESC, l.id DESC
-LIMIT $7::bigint OFFSET $6::bigint
+LIMIT $8::bigint OFFSET $7::bigint
 `
 
 type ListLinksParams struct {
@@ -184,6 +207,7 @@ type ListLinksParams struct {
 	Search   string
 	Tag      string
 	Status   string
+	Now      time.Time
 	Sort     string
 	Skip     int64
 	PageSize int64
@@ -194,13 +218,15 @@ type ListLinksRow struct {
 	OwnerName string
 }
 
-// Without an owner, it lists everyone's links.
+// Without an owner, it lists everyone's links. A link that is disabled and
+// expired counts as disabled.
 func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]ListLinksRow, error) {
 	rows, err := q.db.Query(ctx, listLinks,
 		arg.OwnerID,
 		arg.Search,
 		arg.Tag,
 		arg.Status,
+		arg.Now,
 		arg.Sort,
 		arg.Skip,
 		arg.PageSize,
@@ -223,6 +249,9 @@ func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]ListLin
 			&i.Link.DisabledAt,
 			&i.Link.CreatedAt,
 			&i.Link.DeletedAt,
+			&i.Link.ExpiresAt,
+			&i.Link.FallbackUrl,
+			&i.Link.PasswordHash,
 			&i.OwnerName,
 		); err != nil {
 			return nil, err
@@ -263,7 +292,7 @@ func (q *Queries) ListTags(ctx context.Context, ownerID *int64) ([]string, error
 }
 
 const lockLink = `-- name: LockLink :one
-SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at FROM links
+SELECT id, user_id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at, expires_at, fallback_url, password_hash FROM links
 WHERE id = $1 AND deleted_at IS NULL AND (user_id = $2 OR $3::boolean)
 FOR UPDATE
 `
@@ -288,6 +317,9 @@ func (q *Queries) LockLink(ctx context.Context, arg LockLinkParams) (Link, error
 		&i.DisabledAt,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.ExpiresAt,
+		&i.FallbackUrl,
+		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -321,8 +353,25 @@ func (q *Queries) SetLinkDisabled(ctx context.Context, arg SetLinkDisabledParams
 	return err
 }
 
+const setLinkPassword = `-- name: SetLinkPassword :exec
+UPDATE links SET password_hash = $1 WHERE id = $2
+`
+
+type SetLinkPasswordParams struct {
+	PasswordHash *string
+	ID           int64
+}
+
+// Null removes the password.
+func (q *Queries) SetLinkPassword(ctx context.Context, arg SetLinkPasswordParams) error {
+	_, err := q.db.Exec(ctx, setLinkPassword, arg.PasswordHash, arg.ID)
+	return err
+}
+
 const updateLink = `-- name: UpdateLink :exec
-UPDATE links SET destination = $1, title = $2, tags = $3, utm = $4 WHERE id = $5
+UPDATE links SET destination = $1, title = $2, tags = $3, utm = $4,
+  expires_at = $5, fallback_url = $6
+WHERE id = $7
 `
 
 type UpdateLinkParams struct {
@@ -330,6 +379,8 @@ type UpdateLinkParams struct {
 	Title       string
 	Tags        []string
 	Utm         destination.UTM
+	ExpiresAt   *time.Time
+	FallbackUrl string
 	ID          int64
 }
 
@@ -340,6 +391,8 @@ func (q *Queries) UpdateLink(ctx context.Context, arg UpdateLinkParams) error {
 		arg.Title,
 		arg.Tags,
 		arg.Utm,
+		arg.ExpiresAt,
+		arg.FallbackUrl,
 		arg.ID,
 	)
 	return err

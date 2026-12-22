@@ -74,7 +74,7 @@ func (s *Service) UseLink(ctx context.Context, token, password string) (session 
 	if problem := passwordProblem(password); problem != "" {
 		return "", FieldErrors{"password": problem}
 	}
-	hash, err := s.hasher.hash(ctx, password)
+	hash, err := s.hasher.Hash(ctx, password)
 	if err != nil {
 		return "", err
 	}

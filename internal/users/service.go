@@ -15,7 +15,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"penny/internal/attempts"
 	"penny/internal/db/sqlc"
+	"penny/internal/password"
 )
 
 const (
@@ -96,8 +98,8 @@ func fromRow(row sqlc.User) User {
 type Service struct {
 	pool    *pgxpool.Pool
 	queries *sqlc.Queries
-	hasher  *hasher
-	limiter *limiter
+	hasher  *password.Hasher
+	limiter *attempts.Limiter
 	now     func() time.Time
 
 	setupTokenHash []byte
@@ -106,8 +108,8 @@ type Service struct {
 
 // NewService returns a service that stores its data in the given database.
 func NewService(pool *pgxpool.Pool) *Service {
-	s := &Service{pool: pool, queries: sqlc.New(pool), hasher: newHasher(), now: time.Now}
-	s.limiter = newLimiter(func() time.Time { return s.now() })
+	s := &Service{pool: pool, queries: sqlc.New(pool), hasher: password.NewHasher(hashesAtOnce), now: time.Now}
+	s.limiter = attempts.New(limitWindow, func() time.Time { return s.now() })
 	return s
 }
 

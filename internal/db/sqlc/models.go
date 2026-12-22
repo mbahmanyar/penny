@@ -20,16 +20,19 @@ type AuditLog struct {
 }
 
 type Link struct {
-	ID          int64
-	UserID      int64
-	Slug        string
-	Destination string
-	Title       string
-	Tags        []string
-	Utm         destination.UTM
-	DisabledAt  *time.Time
-	CreatedAt   time.Time
-	DeletedAt   *time.Time
+	ID           int64
+	UserID       int64
+	Slug         string
+	Destination  string
+	Title        string
+	Tags         []string
+	Utm          destination.UTM
+	DisabledAt   *time.Time
+	CreatedAt    time.Time
+	DeletedAt    *time.Time
+	ExpiresAt    *time.Time
+	FallbackUrl  string
+	PasswordHash *string
 }
 
 type PasswordToken struct {

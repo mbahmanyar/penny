@@ -3,6 +3,8 @@ package links
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,16 +24,47 @@ func (s *Service) Edit(ctx context.Context, actor users.User, id int64, in Input
 	link, problems := s.clean(in)
 	if len(problems) > 0 {
 		// Someone who may not see the link must not learn that it exists.
-		if _, err := s.Get(ctx, actor, id); err != nil {
+		current, err := s.Get(ctx, actor, id)
+		if err != nil {
 			return err
+		}
+		if s.pastExpiry(in.Expires, link.ExpiresAt, current.ExpiresAt) {
+			problems["expires_at"] = pastExpiry
 		}
 		return problems
 	}
-	return s.change(ctx, actor, id, func(q *sqlc.Queries, _ sqlc.Link) (string, error) {
+	hash, err := s.hashPassword(ctx, in)
+	if err != nil {
+		return err
+	}
+	return s.change(ctx, actor, id, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
+		if s.pastExpiry(in.Expires, link.ExpiresAt, row.ExpiresAt) {
+			return "", users.FieldErrors{"expires_at": pastExpiry}
+		}
+		if strings.TrimSpace(in.Expires) == ExpiryText(row.ExpiresAt, s.zone) {
+			link.ExpiresAt = row.ExpiresAt
+		}
+		if hash != nil || in.RemovePassword {
+			if err := q.SetLinkPassword(ctx, sqlc.SetLinkPasswordParams{ID: id, PasswordHash: hash}); err != nil {
+				return "", err
+			}
+		}
 		return eventEdited, q.UpdateLink(ctx, sqlc.UpdateLinkParams{
 			ID: id, Destination: link.Destination, Title: link.Title, Tags: link.Tags, Utm: link.UTM,
+			ExpiresAt: link.ExpiresAt, FallbackUrl: link.FallbackURL,
 		})
 	})
+}
+
+// pastExpiry reports whether a typed expiry was changed to a time that is not
+// in the future. An expiry that was not changed is kept as it is, even if it
+// has passed or the time zone changed since, so that expired links stay
+// editable.
+func (s *Service) pastExpiry(typed string, read, stored *time.Time) bool {
+	if strings.TrimSpace(typed) == ExpiryText(stored, s.zone) {
+		return false
+	}
+	return read != nil && !read.After(s.now())
 }
 
 // Disable switches a link off until someone enables it again.

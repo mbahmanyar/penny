@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -43,6 +44,12 @@ func newSite(t *testing.T, base string) *site {
 
 func newSiteOn(t *testing.T, base string, pool *pgxpool.Pool) *site {
 	t.Helper()
+	return newSiteIn(t, base, pool, time.UTC)
+}
+
+// newSiteIn starts Penny with an instance time zone.
+func newSiteIn(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Location) *site {
+	t.Helper()
 	baseURL, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
@@ -53,8 +60,8 @@ func newSiteOn(t *testing.T, base string, pool *pgxpool.Pool) *site {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
-	server, err := New(Options{BaseURL: baseURL, Users: service, Links: links.NewService(pool, baseURL.Hostname()),
-		Ping: pool.Ping, Log: slog.New(slog.NewJSONHandler(logs, nil))})
+	server, err := New(Options{BaseURL: baseURL, Users: service, Links: links.NewService(pool, baseURL.Hostname(), zone),
+		TimeZone: zone, Ping: pool.Ping, Log: slog.New(slog.NewJSONHandler(logs, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

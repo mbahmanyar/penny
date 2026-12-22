@@ -32,7 +32,7 @@ func (s *site) addLink(cookie *http.Cookie, values url.Values) string {
 		values.Set("destination", target)
 	}
 	res := s.post("/app/links", values, cookie)
-	path, ok := strings.CutSuffix(res.Header.Get("Location"), "/edit?done=created")
+	path, ok := strings.CutSuffix(res.Header.Get("Location"), "?done=created")
 	if res.StatusCode != http.StatusSeeOther || !ok {
 		s.t.Fatalf("create: status %d to %q", res.StatusCode, res.Header.Get("Location"))
 	}
@@ -85,7 +85,7 @@ func TestShortLinks(t *testing.T) {
 	if gone, unknown := body(t, s.visit("GET", "links.example.com", "/deleted")), body(t, s.visit("GET", "links.example.com", "/unknown")); gone != unknown {
 		t.Error("a deleted link can be told apart from an unknown one")
 	}
-	wantStatus(t, "POST", s.post("/active", url.Values{}), 404)
+	wantRedirect(t, "POST without a password", s.post("/active", url.Values{}), target+"?utm_source=x")
 
 	logs := s.logs.String()
 	for _, private := range []string{"/active", "private-page", "Private title", "fbclid", visitor} {

@@ -321,5 +321,5 @@ Each milestone is one Spec Kit feature, deployable on its own.
 | --- | --- |
 | Which headers does ArvanCloud send for the visitor’s IP and country? Not confirmed from its documentation; check with a test request through the CDN. | Using ArvanCloud in production |
 | What is the final domain? Printed QR codes depend on it permanently. | Printing any QR code |
-| Which instance time zone (`TIMEZONE`, default UTC)? | First analytics use |
+| Which instance time zone (`TIMEZONE`, default UTC)? | Setting the first link expiry |
 | What is the GitHub path? The name Penny is final. The Go module is called `penny` until the path is known, then renamed. | Publishing on GitHub |

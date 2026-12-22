@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -24,9 +25,11 @@ type Options struct {
 	Links   *links.Service
 	// RootRedirect is where the bare domain leads. Empty means the dashboard.
 	RootRedirect string
-	Ping         func(context.Context) error
-	Log          *slog.Logger
-	Proxy        config.Proxy
+	// TimeZone is the instance time zone, in which times are shown.
+	TimeZone *time.Location
+	Ping     func(context.Context) error
+	Log      *slog.Logger
+	Proxy    config.Proxy
 	// AccentColor and LogoPath fit Penny to a brand. Both may be empty.
 	AccentColor, LogoPath string
 }
@@ -39,6 +42,7 @@ type Server struct {
 	users       *users.Service
 	links       *links.Service
 	root        string
+	zone        *time.Location
 	ping        func(context.Context) error
 	log         *slog.Logger
 	crossOrigin *http.CrossOriginProtection
@@ -52,8 +56,11 @@ type Server struct {
 func New(o Options) (*Server, error) {
 	s := &Server{
 		baseURL: o.BaseURL, https: o.BaseURL.Scheme == "https",
-		users: o.Users, links: o.Links, root: o.RootRedirect, ping: o.Ping, log: o.Log, proxy: o.Proxy,
+		users: o.Users, links: o.Links, root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
+	}
+	if s.zone == nil {
+		s.zone = time.UTC
 	}
 	if err := s.crossOrigin.AddTrustedOrigin(o.BaseURL.String()); err != nil {
 		return nil, err
@@ -65,7 +72,7 @@ func New(o Options) (*Server, error) {
 	if err := s.loadBrand(o.AccentColor, o.LogoPath); err != nil {
 		return nil, err
 	}
-	if s.pages, err = parseTemplates(s.assets, s.shortAddress); err != nil {
+	if s.pages, err = parseTemplates(s.assets, s.shortAddress, s.zone); err != nil {
 		return nil, err
 	}
 
@@ -100,6 +107,7 @@ func (s *Server) routes() {
 		e.Handle(method, slugPath, s.followLink)
 		e.Handle(method, "/", s.bareDomain)
 	}
+	e.POST(slugPath, s.unlockLink)
 	e.GET("/setup", s.setupForm)
 	e.POST("/setup", s.setup)
 
@@ -114,6 +122,8 @@ func (s *Server) routes() {
 	app.GET("/links/new", s.newLinkForm)
 	app.POST("/links", s.createLink)
 	app.POST("/links/preview", s.previewLink)
+	app.GET("/links/:id", s.showLink)
+	app.GET("/links/:id/qr", s.linkQR)
 	app.GET("/links/:id/edit", s.editLinkForm)
 	app.POST("/links/:id", s.editLink)
 	app.POST("/links/:id/disable", s.disableLink)

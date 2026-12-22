@@ -16,6 +16,7 @@ services:
       BRAND_ACCENT_COLOR: ${BRAND_ACCENT_COLOR:-}
       BRAND_LOGO_PATH: ${BRAND_LOGO_PATH:-}
       ROOT_REDIRECT_URL: ${ROOT_REDIRECT_URL:-}
+      TIMEZONE: ${TIMEZONE:-}
     volumes:
       - ${BRAND_DIR:-./brand}:/brand:ro
     ports:

@@ -29,6 +29,7 @@
       <option value="">Any</option>
       <option value="active"{{if eq $d.Filter.Status "active"}} selected{{end}}>Active</option>
       <option value="disabled"{{if eq $d.Filter.Status "disabled"}} selected{{end}}>Disabled</option>
+      <option value="expired"{{if eq $d.Filter.Status "expired"}} selected{{end}}>Expired</option>
     </select>
   </div>
   <div class="field">
@@ -77,16 +78,18 @@
       {{- range $d.Links}}
       <tr>
         <td class="long">
-          {{- if .Title}}<strong>{{.Title}}</strong><br>{{end}}
-          <a href="{{short .Slug}}" target="_blank" rel="noopener">{{short .Slug}}</a>
+          <a href="/app/links/{{.ID}}"><strong>{{if .Title}}{{.Title}}{{else}}{{.Slug}}{{end}}</strong></a><br>
+          <span class="muted">{{short .Slug}}</span>
           {{- if $d.Owner}}<br><span class="muted">{{.OwnerName}}</span>{{end}}
         </td>
         <td class="long"><span class="clip" title="{{.Destination}}">{{.Destination}}</span></td>
         <td>
           {{- range .Tags}}<a class="badge off" href="{{$d.TagURL .}}">{{.}}</a> {{end -}}
         </td>
-        <td>{{template "link-status" .}}</td>
-        <td><time datetime="{{.CreatedAt.UTC.Format "2006-01-02"}}">{{.CreatedAt.UTC.Format "2 Jan 2006"}}</time></td>
+        <td>{{template "link-status" (status .)}}
+          {{- if .HasPassword}} <span class="badge off">Password</span>{{end}}
+          {{- with .ExpiresAt}}<br><span class="muted small">Until {{when .}}</span>{{end}}</td>
+        <td><time datetime="{{isoDay .CreatedAt}}">{{day .CreatedAt}}</time></td>
         <td>
           <div class="row-actions">
             <button class="link needs-js" type="button" data-copy="{{short .Slug}}" aria-label="Copy {{.Slug}}">Copy</button>
