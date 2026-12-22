@@ -145,7 +145,7 @@ Rules:
 Each click stores: time, link, country, device type, OS, browser, referrer domain, a QR flag, a bot flag and a visitor hash.
 
 - **No IP addresses are stored.** The visitor hash combines IP, user agent and a random salt that is replaced daily and not kept. Unique visitors are therefore counted per day, and a longer range shows the sum of daily uniques. The UI says so.
-- Known bots and link-preview crawlers are flagged and excluded from all totals by default.
+- Known bots and link-preview crawlers are flagged and excluded from all figures. The pages say how many clicks were left out.
 - **Per link**: total and unique clicks, clicks over time (hourly for the last 24 hours, otherwise daily), top countries, devices, browsers, operating systems and referrers, and QR versus direct.
 - **Overview**: the same figures across all visible links, the top 10 links, and a tag filter to compare campaigns.
 - **Ranges**: 24 hours, 7, 30 and 90 days, and custom. Days follow the instance time zone.
