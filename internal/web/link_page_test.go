@@ -86,7 +86,7 @@ func TestQRCodesOfOtherPeoplesLinks(t *testing.T) {
 	}
 	other := s.addLink(member, url.Values{"slug": {"theirs"}})
 	page := body(t, s.get(other, admin))
-	wantOnPage(t, "admin", page, "belongs to Someone", "QR code for https://links.example.com/theirs?src=qr")
+	wantOnPage(t, "admin", page, "Only Someone can change this link.", "QR code for https://links.example.com/theirs?src=qr")
 	wantStatus(t, "admin qr", s.get(other+"/qr", admin), 200)
 }
 

@@ -19,15 +19,20 @@ const (
 	eventDeleted  = "link_deleted"
 )
 
-// Edit saves everything about a link except its slug and owner.
+// Edit saves everything about a link except its slug and owner. Only the owner
+// may. Who is asking is checked before the input, so that someone who may not
+// see the link does not learn that it exists, and an admin is refused rather
+// than told what to correct.
 func (s *Service) Edit(ctx context.Context, actor users.User, id int64, in Input) error {
+	current, err := s.Get(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	if !current.MayChange(actor) {
+		return ErrOwnerOnly
+	}
 	link, problems := s.clean(in)
 	if len(problems) > 0 {
-		// Someone who may not see the link must not learn that it exists.
-		current, err := s.Get(ctx, actor, id)
-		if err != nil {
-			return err
-		}
 		if s.pastExpiry(in.Expires, link.ExpiresAt, current.ExpiresAt) {
 			problems["expires_at"] = pastExpiry
 		}
@@ -37,7 +42,7 @@ func (s *Service) Edit(ctx context.Context, actor users.User, id int64, in Input
 	if err != nil {
 		return err
 	}
-	return s.change(ctx, actor, id, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
+	return s.change(ctx, actor, id, ownerOnly, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
 		if s.pastExpiry(in.Expires, link.ExpiresAt, row.ExpiresAt) {
 			return "", users.FieldErrors{"expires_at": pastExpiry}
 		}
@@ -69,7 +74,7 @@ func (s *Service) pastExpiry(typed string, read, stored *time.Time) bool {
 
 // Disable switches a link off until someone enables it again.
 func (s *Service) Disable(ctx context.Context, actor users.User, id int64) error {
-	return s.change(ctx, actor, id, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
+	return s.change(ctx, actor, id, ownerOrAdmin, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
 		if row.DisabledAt != nil {
 			return "", nil
 		}
@@ -80,7 +85,7 @@ func (s *Service) Disable(ctx context.Context, actor users.User, id int64) error
 
 // Enable undoes Disable, whoever switched the link off.
 func (s *Service) Enable(ctx context.Context, actor users.User, id int64) error {
-	return s.change(ctx, actor, id, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
+	return s.change(ctx, actor, id, ownerOrAdmin, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
 		if row.DisabledAt == nil {
 			return "", nil
 		}
@@ -88,17 +93,27 @@ func (s *Service) Enable(ctx context.Context, actor users.User, id int64) error 
 	})
 }
 
-// Delete stops a link for good. Its slug stays taken.
+// Delete stops a link for good. Its slug stays taken. Only the owner may.
 func (s *Service) Delete(ctx context.Context, actor users.User, id int64) error {
-	return s.change(ctx, actor, id, func(q *sqlc.Queries, _ sqlc.Link) (string, error) {
+	return s.change(ctx, actor, id, ownerOnly, func(q *sqlc.Queries, _ sqlc.Link) (string, error) {
 		return eventDeleted, q.DeleteLink(ctx, sqlc.DeleteLinkParams{ID: id, DeletedAt: s.now()})
 	})
 }
 
-// change runs fn on a link that this person may change. fn returns the event,
-// or "" if there was nothing to do. A change to someone else's link is written
-// to the audit log, in the same transaction.
-func (s *Service) change(ctx context.Context, actor users.User, id int64, fn func(*sqlc.Queries, sqlc.Link) (string, error)) error {
+// Who may make a change: ownerOnly for edits and deletion, ownerOrAdmin for
+// switching a link off and on.
+const (
+	ownerOnly    = true
+	ownerOrAdmin = false
+)
+
+// change runs fn on a link that this person may see, under a row lock. With
+// ownerOnly, an admin gets ErrOwnerOnly for someone else's link; the check is
+// made again here because the owner may have changed since the link was read.
+// fn returns the event, or "" if there was nothing to do. A change to someone
+// else's link is written to the audit log, in the same transaction.
+func (s *Service) change(ctx context.Context, actor users.User, id int64, onlyOwner bool,
+	fn func(*sqlc.Queries, sqlc.Link) (string, error)) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.queries.WithTx(tx)
 		row, err := q.LockLink(ctx, sqlc.LockLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.IsAdmin()})
@@ -107,6 +122,9 @@ func (s *Service) change(ctx context.Context, actor users.User, id int64, fn fun
 		}
 		if err != nil {
 			return err
+		}
+		if onlyOwner && row.UserID != actor.ID {
+			return ErrOwnerOnly
 		}
 		event, err := fn(q, row)
 		if err != nil || event == "" || row.UserID == actor.ID {

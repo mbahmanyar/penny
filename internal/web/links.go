@@ -112,9 +112,8 @@ func (s *Server) listLinks(c *gin.Context) {
 
 type linkFormData struct {
 	form
-	Link    links.Link // zero when creating
-	Own     bool
-	Tags    []string // suggestions
+	Link    links.Link // zero when creating; only ever the person's own
+	Tags    []string   // suggestions
 	Preview preview
 	Done    string
 	// PasswordTyped says that a password was typed in a form that came back
@@ -167,16 +166,12 @@ func linkInput(values url.Values) links.Input {
 func (s *Server) renderLinkForm(c *gin.Context, status int, link links.Link, f form) {
 	actor, _ := currentUser(c)
 	data := linkFormData{
-		form: f, Link: link, Own: link.ID == 0 || link.OwnerID == actor.ID,
+		form: f, Link: link,
 		Preview: s.preview(f.Values), Done: linkDone[c.Query("done")],
 		PasswordTyped: f.Values.Get("password") != "",
 	}
-	filter := links.Filter{}
-	if !data.Own { // suggest the owner's tags, not the admin's
-		filter.OwnerID = link.OwnerID
-	}
 	var err error
-	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, filter); err != nil {
+	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, links.Filter{}); err != nil {
 		s.fail(c, err)
 		return
 	}
@@ -231,6 +226,10 @@ func (s *Server) editLinkForm(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor, _ := currentUser(c); !link.MayChange(actor) {
+		s.linkRefused(c, link, links.ErrOwnerOnly)
+		return
+	}
 	values := url.Values{
 		"destination": {link.Destination}, "title": {link.Title}, "tags": {strings.Join(link.Tags, ", ")},
 		"expires_at": {links.ExpiryText(link.ExpiresAt, s.zone)}, "fallback_url": {link.FallbackURL},
@@ -253,7 +252,7 @@ func (s *Server) editLink(c *gin.Context) {
 	case errors.As(err, &problems):
 		s.renderLinkForm(c, http.StatusUnprocessableEntity, link, form{Values: c.Request.PostForm, Problems: problems})
 	case err != nil:
-		s.refused(c, err)
+		s.linkRefused(c, link, err)
 	default:
 		c.Redirect(http.StatusSeeOther, linkPath(link.ID)+"?done=saved")
 	}
@@ -262,34 +261,40 @@ func (s *Server) editLink(c *gin.Context) {
 func (s *Server) disableLink(c *gin.Context) {
 	if link, ok := s.pathLink(c); ok {
 		actor, _ := currentUser(c)
-		s.finishLink(c, s.links.Disable(c.Request.Context(), actor, link.ID), "disabled")
+		s.finishLink(c, link, s.links.Disable(c.Request.Context(), actor, link.ID), "disabled")
 	}
 }
 
 func (s *Server) enableLink(c *gin.Context) {
 	if link, ok := s.pathLink(c); ok {
 		actor, _ := currentUser(c)
-		s.finishLink(c, s.links.Enable(c.Request.Context(), actor, link.ID), "enabled")
+		s.finishLink(c, link, s.links.Enable(c.Request.Context(), actor, link.ID), "enabled")
 	}
 }
 
 func (s *Server) deleteLinkForm(c *gin.Context) {
-	if link, ok := s.pathLink(c); ok {
-		s.render(c, http.StatusOK, "link_delete.html", view{Title: "Delete link", Narrow: true, Data: link})
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
 	}
+	if actor, _ := currentUser(c); !link.MayChange(actor) {
+		s.linkRefused(c, link, links.ErrOwnerOnly)
+		return
+	}
+	s.render(c, http.StatusOK, "link_delete.html", view{Title: "Delete link", Narrow: true, Data: link})
 }
 
 func (s *Server) deleteLink(c *gin.Context) {
 	if link, ok := s.pathLink(c); ok {
 		actor, _ := currentUser(c)
-		s.finishLink(c, s.links.Delete(c.Request.Context(), actor, link.ID), "deleted")
+		s.finishLink(c, link, s.links.Delete(c.Request.Context(), actor, link.ID), "deleted")
 	}
 }
 
 // finishLink ends a change to a link and returns to the view it came from.
-func (s *Server) finishLink(c *gin.Context, err error, done string) {
+func (s *Server) finishLink(c *gin.Context, link links.Link, err error, done string) {
 	if err != nil {
-		s.refused(c, err)
+		s.linkRefused(c, link, err)
 		return
 	}
 	back, err := url.Parse(safeNext(c.Request.PostForm.Get("back")))
@@ -319,6 +324,26 @@ func (s *Server) pathLink(c *gin.Context) (links.Link, bool) {
 	return link, true
 }
 
+// refusal is the page for a change to a link that this person may see but not
+// make.
+type refusal struct{ Text, Back string }
+
+// linkRefused explains why a change to a link was refused. Errors that are not
+// about the link's owner or a hold go to refused.
+func (s *Server) linkRefused(c *gin.Context, link links.Link, err error) {
+	var text string
+	switch {
+	case errors.Is(err, links.ErrOwnerOnly):
+		text = "Only " + link.OwnerName + " can change this link. You can switch it off or on."
+	default:
+		s.refused(c, err)
+		return
+	}
+	c.Abort()
+	s.render(c, http.StatusForbidden, "link_refused.html",
+		view{Title: "You cannot do this", Narrow: true, Data: refusal{Text: text, Back: linkPath(link.ID)}})
+}
+
 func linkPath(id int64) string { return "/app/links/" + strconv.FormatInt(id, 10) }
 
 type linkPageData struct {
@@ -342,7 +367,7 @@ func (s *Server) showLink(c *gin.Context) {
 	}
 	actor, _ := currentUser(c)
 	data := linkPageData{
-		Link: link, Own: link.OwnerID == actor.ID, Address: destination.Final(link.Destination, link.UTM),
+		Link: link, Own: link.MayChange(actor), Address: destination.Final(link.Destination, link.UTM),
 		QRText: qrcode.Content(s.baseURL, link.Slug), Warning: qrcode.PrintWarning(s.baseURL), Sizes: qrcode.Sizes,
 		Done: linkDone[c.Query("done")],
 	}

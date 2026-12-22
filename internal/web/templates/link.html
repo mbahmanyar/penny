@@ -11,11 +11,13 @@
   <div class="field">
     <label for="short">Short address</label>
     <input id="short" type="text" value="{{short $l.Slug}}" readonly aria-describedby="short-note">
-    <p class="hint" id="short-note">This address cannot be changed.{{if not $d.Own}} The link belongs to {{$l.OwnerName}}.{{end}}</p>
+    <p class="hint" id="short-note">This address cannot be changed.{{if not $d.Own}} Only {{$l.OwnerName}} can change this link.{{end}}</p>
   </div>
   <div class="actions">
     <button class="button needs-js" type="button" data-copy="{{short $l.Slug}}">Copy address</button>
+    {{- if $d.Own}}
     <a class="button plain" href="{{$path}}/edit">Edit</a>
+    {{- end}}
   </div>
   <p id="copy-status" class="below" role="status"></p>
 </section>
@@ -63,6 +65,7 @@
   <h2>Stop this link</h2>
   <p>
     {{- if $l.Disabled}}Visitors see that this link is no longer available. You can enable it again at any time.
+    {{- else if not $d.Own}}Disabling can be undone.
     {{- else}}Disabling can be undone. Deleting cannot, and the short address can never be used again.{{end -}}
   </p>
   <div class="actions">
@@ -70,7 +73,9 @@
       <input type="hidden" name="back" value="{{$path}}">
       <button class="button plain" type="submit">{{if $l.Disabled}}Enable{{else}}Disable{{end}}</button>
     </form>
+    {{- if $d.Own}}
     <a class="button danger" href="{{$path}}/delete">Delete</a>
+    {{- end}}
   </div>
 </section>
 {{end}}

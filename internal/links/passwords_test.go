@@ -68,12 +68,18 @@ func TestChangeLinkPassword(t *testing.T) {
 	if got := storedHash(t, s, link.ID); got == nil || *got != *second {
 		t.Error("a refused change touched the password")
 	}
-	check(t, "remove", s.Edit(t.Context(), admin, link.ID, Input{Destination: page, RemovePassword: true}))
+	if err := s.Edit(t.Context(), admin, link.ID, Input{Destination: page, RemovePassword: true}); !errors.Is(err, ErrOwnerOnly) {
+		t.Errorf("the admin removed the password: %v", err)
+	}
+	if got := storedHash(t, s, link.ID); got == nil || *got != *second {
+		t.Error("the admin's refused change touched the password")
+	}
+	check(t, "remove", s.Edit(t.Context(), ali, link.ID, Input{Destination: page, RemovePassword: true}))
 	if got, _ := s.Get(t.Context(), ali, link.ID); got.HasPassword || storedHash(t, s, link.ID) != nil {
 		t.Error("the password was not removed")
 	}
-	if n := count(t, s, "SELECT count(*) FROM audit_log WHERE event = 'link_edited' AND target = $1", "1 sale"); n != 1 {
-		t.Errorf("%d audit entries for the admin's change", n)
+	if n := count(t, s, "SELECT count(*) FROM audit_log"); n != 0 {
+		t.Errorf("%d audit entries for the owner's own changes", n)
 	}
 	if n := count(t, s, "SELECT count(*) FROM audit_log WHERE target LIKE '%one%'"); n != 0 {
 		t.Error("a password is in the audit log")

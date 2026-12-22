@@ -178,15 +178,41 @@ func TestAdminSeesEveryLink(t *testing.T) {
 	wantOnPage(t, "one owner", page, "/theirs", `<option value="2" selected>`)
 	wantNotOnPage(t, "one owner", page, "/mine")
 
-	wantOnPage(t, "their link", body(t, s.get(path, admin)), "belongs to Someone")
-	page = body(t, s.get(path+"/edit", admin))
-	wantOnPage(t, "their link", page, `<option value="their-tag">`)
-	wantNotOnPage(t, "their link", page, "my-tag")
-	wantRedirect(t, "edit", s.post(path, url.Values{"destination": {"https://example.com/fixed"}}, admin), path+"?done=saved")
-	wantRedirect(t, "edited", s.get("/theirs"), "https://example.com/fixed")
-	if n := s.count("SELECT count(*) FROM audit_log WHERE event = 'link_edited' AND user_id = 1 AND target = '1 theirs'"); n != 1 {
-		t.Error("the change is not in the audit log")
+	page = body(t, s.get(path, admin))
+	wantOnPage(t, "their link", page, "Only Someone can change this link.", path+"/disable")
+	wantNotOnPage(t, "their link", page, path+"/edit", path+"/delete")
+	page = body(t, s.get("/app?owner=all", admin))
+	wantOnPage(t, "all links", page, `href="/app/links/2/edit"`, `/app/links/1/disable`)
+	wantNotOnPage(t, "all links", page, `href="/app/links/1/edit"`)
+
+	const refusal = "Only Someone can change this link. You can switch it off or on."
+	entries := s.count("SELECT count(*) FROM audit_log")
+	for what, res := range map[string]*http.Response{
+		"edit form":    s.get(path+"/edit", admin),
+		"delete form":  s.get(path+"/delete", admin),
+		"save":         s.post(path, url.Values{"destination": {"https://example.com/fixed"}}, admin),
+		"invalid save": s.post(path, url.Values{"destination": {"nope"}}, admin),
+		"delete":       s.post(path+"/delete", nil, admin),
+	} {
+		wantStatus(t, what, res, 403)
+		page := body(t, res)
+		wantOnPage(t, what, page, refusal, `href="`+path+`"`)
+		wantNotOnPage(t, what, page, `name="destination"`, "Delete link")
 	}
+	wantRedirect(t, "unchanged", s.get("/theirs"), target)
+	if n := s.count("SELECT count(*) FROM audit_log"); n != entries {
+		t.Error("a refused change was written to the audit log")
+	}
+
+	mine := "/app/links/2"
+	page = body(t, s.get(mine, admin))
+	wantOnPage(t, "own link", page, mine+"/edit", mine+"/delete")
+	wantNotOnPage(t, "own link", page, "can change this link")
+	wantStatus(t, "own edit form", s.get(mine+"/edit", admin), 200)
+	wantRedirect(t, "own edit", s.post(mine, url.Values{"destination": {"https://example.com/fixed"}}, admin), mine+"?done=saved")
+	wantRedirect(t, "edited", s.get("/mine"), "https://example.com/fixed")
+	wantStatus(t, "own delete form", s.get(mine+"/delete", admin), 200)
+	wantRedirect(t, "own delete", s.post(mine+"/delete", nil, admin), "/app?done=deleted")
 }
 
 func TestRemovingAUserNamesTheirLinks(t *testing.T) {

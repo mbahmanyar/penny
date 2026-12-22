@@ -2,7 +2,6 @@ package links
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"testing"
 
@@ -59,33 +58,77 @@ func TestAdminsManageEveryLink(t *testing.T) {
 		}
 	}
 
-	check(t, "edit", s.Edit(t.Context(), admin, link.ID, Input{Destination: "https://example.com/private2"}))
 	for range 2 {
 		check(t, "disable", s.Disable(t.Context(), admin, link.ID))
 	}
 	if got, err := s.Get(t.Context(), admin, link.ID); err != nil || got.OwnerID != ali.ID || got.OwnerName != "Ali" || !got.Disabled() {
 		t.Errorf("got %+v, %v", got, err)
 	}
-	check(t, "enable by the owner", s.Enable(t.Context(), ali, link.ID))
-	check(t, "disable by the owner", s.Disable(t.Context(), ali, link.ID))
 	for range 2 {
 		check(t, "enable", s.Enable(t.Context(), admin, link.ID))
 	}
-	check(t, "delete", s.Delete(t.Context(), admin, link.ID))
+	check(t, "disable by the owner", s.Disable(t.Context(), ali, link.ID))
+	check(t, "enable after the owner", s.Enable(t.Context(), admin, link.ID))
 
 	own := create(t, s, admin, Input{})
-	check(t, "own link", s.Delete(t.Context(), admin, own.ID))
+	check(t, "edit own link", s.Edit(t.Context(), admin, own.ID, Input{Destination: "https://example.com/mine"}))
+	check(t, "delete own link", s.Delete(t.Context(), admin, own.ID))
 
 	var events []string
 	if err := s.pool.QueryRow(t.Context(), `SELECT array_agg(event ORDER BY id) FROM audit_log
 		WHERE user_id = $1 AND target = '2 alis' AND source = 'web'`, admin.ID).Scan(&events); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{eventEdited, eventDisabled, eventEnabled, eventDeleted}; !slices.Equal(events, want) {
+	if want := []string{eventDisabled, eventEnabled, eventEnabled}; !slices.Equal(events, want) {
 		t.Errorf("audit log: %v", events)
 	}
-	if n := count(t, s, "SELECT count(*) FROM audit_log"); n != 4 {
-		t.Errorf("%d audit entries, want 4", n)
+	if n := count(t, s, "SELECT count(*) FROM audit_log"); n != 3 {
+		t.Errorf("%d audit entries, want 3", n)
+	}
+}
+
+// snapshot is everything about a link row that a refused change must leave alone.
+func snapshot(t *testing.T, s *Service, id int64) string {
+	t.Helper()
+	var row string
+	if err := s.pool.QueryRow(t.Context(), "SELECT l::text FROM links l WHERE id = $1", id).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
+func TestAdminsCannotChangeOtherPeoplesLinks(t *testing.T) {
+	s, admin, ali, _ := start(t)
+	other := users.User{Name: "Bita", Role: users.RoleAdmin}
+	if err := s.pool.QueryRow(t.Context(), "INSERT INTO users (email, name, role) VALUES ('bita@example.com', 'Bita', 'admin') RETURNING id").
+		Scan(&other.ID); err != nil {
+		t.Fatal(err)
+	}
+	const fallback = "https://example.com/fallback"
+	for owner, link := range map[string]Link{
+		"a user's link":        create(t, s, ali, Input{Slug: "alis", Password: "open sesame"}),
+		"another admin's link": create(t, s, other, Input{Slug: "bitas", Password: "open sesame"}),
+	} {
+		before := snapshot(t, s, link.ID)
+		entries := count(t, s, "SELECT count(*) FROM audit_log")
+		for what, err := range map[string]error{
+			"valid edit":      s.Edit(t.Context(), admin, link.ID, Input{Destination: "https://example.com/other", Title: "Mine now"}),
+			"invalid edit":    s.Edit(t.Context(), admin, link.ID, Input{Destination: "not an address"}),
+			"expiry":          s.Edit(t.Context(), admin, link.ID, Input{Destination: page, Expires: "2099-01-01T12:00", Fallback: fallback}),
+			"new password":    s.Edit(t.Context(), admin, link.ID, Input{Destination: page, Password: "other one"}),
+			"remove password": s.Edit(t.Context(), admin, link.ID, Input{Destination: page, RemovePassword: true}),
+			"delete":          s.Delete(t.Context(), admin, link.ID),
+		} {
+			if !errors.Is(err, ErrOwnerOnly) {
+				t.Errorf("%s, %s: %v", owner, what, err)
+			}
+		}
+		if after := snapshot(t, s, link.ID); after != before {
+			t.Errorf("%s changed:\n%s\n%s", owner, before, after)
+		}
+		if n := count(t, s, "SELECT count(*) FROM audit_log"); n != entries {
+			t.Errorf("%s: a refused change was written to the audit log", owner)
+		}
 	}
 }
 
@@ -94,17 +137,17 @@ func TestOtherPeoplesExpiryAndPassword(t *testing.T) {
 	link := create(t, s, ali, Input{Slug: "sale"})
 	const fallback = "https://example.com/private-fallback"
 	change := Input{Destination: page, Expires: "2099-01-01T12:00", Fallback: fallback, Password: "open sesame"}
-	check(t, "admin", s.Edit(t.Context(), admin, link.ID, change))
+	before := snapshot(t, s, link.ID)
+	if err := s.Edit(t.Context(), admin, link.ID, change); !errors.Is(err, ErrOwnerOnly) {
+		t.Errorf("admin: %v", err)
+	}
+	if snapshot(t, s, link.ID) != before || count(t, s, "SELECT count(*) FROM audit_log") != 0 {
+		t.Error("the admin's refused change touched the link or the audit log")
+	}
+	check(t, "owner", s.Edit(t.Context(), ali, link.ID, change))
 	got, err := s.Get(t.Context(), ali, link.ID)
 	if err != nil || got.ExpiresAt == nil || got.FallbackURL != fallback || !got.HasPassword {
-		t.Fatalf("after the admin's change: %+v, %v", got, err)
-	}
-	if n := count(t, s, "SELECT count(*) FROM audit_log WHERE event = 'link_edited' AND user_id = $1 AND target = $2",
-		admin.ID, fmt.Sprintf("%d sale", link.ID)); n != 1 {
-		t.Errorf("%d audit entries", n)
-	}
-	if n := count(t, s, "SELECT count(*) FROM audit_log a WHERE a::text LIKE '%sesame%' OR a::text LIKE '%private-fallback%'"); n != 0 {
-		t.Error("the audit log holds the password or the fallback address")
+		t.Fatalf("after the owner's change: %+v, %v", got, err)
 	}
 
 	hash := *storedHash(t, s, link.ID)

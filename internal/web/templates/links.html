@@ -93,7 +93,9 @@
         <td>
           <div class="row-actions">
             <button class="link needs-js" type="button" data-copy="{{short .Slug}}" aria-label="Copy {{.Slug}}">Copy</button>
+            {{- if eq .OwnerID $.User.ID}}
             <a href="/app/links/{{.ID}}/edit" aria-label="Edit {{.Slug}}">Edit</a>
+            {{- end}}
             <form method="post" action="/app/links/{{.ID}}/{{if .Disabled}}enable{{else}}disable{{end}}"
               hx-post="/app/links/{{.ID}}/{{if .Disabled}}enable{{else}}disable{{end}}"
               hx-target="#links" hx-select="#links" hx-select-oob="#result:innerHTML" hx-swap="outerHTML">
