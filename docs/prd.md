@@ -57,11 +57,13 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 | --- | --- | --- |
 | Create links | Yes | Yes |
 | See links and analytics | Own only | All |
-| Edit, disable, delete links | Own only | All |
+| Disable and enable links | Own only | All |
+| Edit and delete links | Own only | Own only |
 | Manage own password and API keys | Yes | Yes |
 | Create, edit, deactivate and remove users, change roles | No | Yes |
 
 - A user who requests someone else’s link gets a 404, so the link’s existence is not revealed.
+- An admin oversees other people’s links but does not change them: switching a link off is enough to stop it, and can be undone. A link an admin switched off stays off until an admin switches it on, even for its owner. Only the owner edits or deletes a link. The links of a removed user become the admin’s own.
 - The admin’s dashboard has a “My links / All links” switch and an owner filter.
 - **API keys and MCP reach only the key owner’s own links, even when the owner is an admin.** A leaked key can then never touch everyone’s links.
 - There can be more than one admin. The last active admin cannot be removed, deactivated or demoted.
@@ -93,7 +95,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”.
 6. Every state-changing browser request has CSRF protection.
-7. Logins, reached login limits, user management, API key changes and admin changes to other users’ links are written to an audit log table. A reached limit is written once, without the IP or the email that was typed.
+7. Logins, reached login limits, user management, API key changes and admins disabling or enabling other users’ links are written to an audit log table. A reached limit is written once, without the IP or the email that was typed.
 
 ### B. Links
 
@@ -282,7 +284,7 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 ## Acceptance criteria (sample)
 
 - [ ] `/setup` without the right token creates nothing; after setup it returns 404.
-- [ ] A user cannot see, edit or get stats for another user’s link through the dashboard or API; an admin can through the dashboard.
+- [ ] A user cannot see, edit or get stats for another user’s link through the dashboard or API. An admin can see it, get its stats, and disable or enable it through the dashboard, but cannot edit or delete it.
 - [ ] An admin’s API key cannot read another user’s link.
 - [ ] Removing a user moves their links to the admin, and those links still redirect.
 - [ ] The last active admin cannot be removed, deactivated or demoted.
@@ -299,11 +301,12 @@ Each milestone is one Spec Kit feature, deployable on its own.
 1. **001 Foundation**: project skeleton, config, migrations, Docker Compose, CDN and proxy settings, base styles and components, first-run admin, users, sign-in (A).
 2. **002 Links**: create, tags, UTM, redirects, dashboard, admin view (B, C). Usable from here.
 3. **003 QR, expiry and password** (D, E).
-4. **004 Analytics**: click pipeline, GeoLite2, charts, CSV (F). Until then, clicks are not recorded.
-5. **005 REST API** (G).
-6. **006 MCP server** (H).
-7. **007 Google sign-in** (I).
-8. **008 Release**: load test, security review, backup and restore test, README, `v1.0.0`.
+4. **004 Admin oversight**: admins see every link and can disable or enable it, but only the owner edits or deletes it.
+5. **005 Analytics**: click pipeline, GeoLite2, charts, CSV (F). Until then, clicks are not recorded.
+6. **006 REST API** (G).
+7. **007 MCP server** (H).
+8. **008 Google sign-in** (I).
+9. **009 Release**: load test, security review, backup and restore test, README, `v1.0.0`.
 
 ## Later
 
