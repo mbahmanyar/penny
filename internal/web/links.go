@@ -27,12 +27,19 @@ var linkDone = map[string]string{
 
 type linkListData struct {
 	links.Page
-	Owner  string // the value of the owner parameter
+	Actor  users.User // who is looking
+	Owner  string     // the value of the owner parameter
 	Owners []users.User
 	Tags   []string
 	Done   string
 	Back   string // this view, to return to after a change
 }
+
+// MayChange reports whether a row offers Edit.
+func (d linkListData) MayChange(l links.Link) bool { return l.MayChange(d.Actor) }
+
+// MayEnable reports whether a switched-off row offers Enable.
+func (d linkListData) MayEnable(l links.Link) bool { return l.MayEnable(d.Actor) }
 
 // Filtered reports whether something narrows the list down.
 func (d linkListData) Filtered() bool {
@@ -94,7 +101,7 @@ func (s *Server) listLinks(c *gin.Context) {
 		return
 	}
 	data := linkListData{
-		Page: page, Owner: ownerParam(page.Filter), Done: linkDone[c.Query("done")],
+		Page: page, Actor: actor, Owner: ownerParam(page.Filter), Done: linkDone[c.Query("done")],
 		Back: listURL(page.Filter, page.Filter.Page),
 	}
 	if data.Tags, err = s.links.Tags(c.Request.Context(), actor, page.Filter); err != nil {
@@ -259,10 +266,17 @@ func (s *Server) editLink(c *gin.Context) {
 }
 
 func (s *Server) disableLink(c *gin.Context) {
-	if link, ok := s.pathLink(c); ok {
-		actor, _ := currentUser(c)
-		s.finishLink(c, link, s.links.Disable(c.Request.Context(), actor, link.ID), "disabled")
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
 	}
+	actor, _ := currentUser(c)
+	err := s.links.Disable(c.Request.Context(), actor, link.ID, c.Request.PostForm.Get("reason"))
+	if problems := (users.FieldErrors{}); errors.As(err, &problems) {
+		s.renderLinkPage(c, http.StatusUnprocessableEntity, link, form{Values: c.Request.PostForm, Problems: problems})
+		return
+	}
+	s.finishLink(c, link, err, "disabled")
 }
 
 func (s *Server) enableLink(c *gin.Context) {
@@ -335,6 +349,8 @@ func (s *Server) linkRefused(c *gin.Context, link links.Link, err error) {
 	switch {
 	case errors.Is(err, links.ErrOwnerOnly):
 		text = "Only " + link.OwnerName + " can change this link. You can switch it off or on."
+	case errors.Is(err, links.ErrHeld):
+		text = s.heldText(link) + " Ask an admin to switch it on."
 	default:
 		s.refused(c, err)
 		return
@@ -344,30 +360,59 @@ func (s *Server) linkRefused(c *gin.Context, link links.Link, err error) {
 		view{Title: "You cannot do this", Narrow: true, Data: refusal{Text: text, Back: linkPath(link.ID)}})
 }
 
+// heldText says who held a link and when.
+func (s *Server) heldText(link links.Link) string {
+	who := "An admin"
+	if link.HeldBy != "" {
+		who = link.HeldBy
+	}
+	if link.HeldAt == nil { // held after the page loaded the link
+		return who + " switched this link off."
+	}
+	return who + " switched this link off on " + link.HeldAt.In(s.zone).Format(timeFormat) + "."
+}
+
 func linkPath(id int64) string { return "/app/links/" + strconv.FormatInt(id, 10) }
 
 type linkPageData struct {
-	Link    links.Link
-	Own     bool
-	Address string // where visitors arrive
-	QRText  string // what the QR code contains
-	Warning string // why the code should not be printed, or ""
-	Sizes   []int
-	Done    string
+	form      // the reason, when a disable came back with a problem
+	Link      links.Link
+	Own       bool
+	MayEnable bool
+	AskReason bool   // an admin on someone else's link, which a disable holds
+	Held      string // who held the link and when, or ""
+	Address   string // where visitors arrive
+	QRText    string // what the QR code contains
+	Warning   string // why the code should not be printed, or ""
+	Sizes     []int
+	Done      string
 }
 
 // FallbackAlone is shown beside a fallback address without an expiry.
 func (linkPageData) FallbackAlone() string { return fallbackAlone }
 
+// maxReason matches the reason rules in package links.
+const maxReason = 200
+
+// ReasonField is the optional reason for holding someone else's link.
+func (d linkPageData) ReasonField() field {
+	out := d.Optional("reason", "Reason (optional)", "Shown to "+d.Link.OwnerName+".")
+	out.Max = maxReason
+	return out
+}
+
 // showLink is the link's own page, with its QR code.
 func (s *Server) showLink(c *gin.Context) {
-	link, ok := s.pathLink(c)
-	if !ok {
-		return
+	if link, ok := s.pathLink(c); ok {
+		s.renderLinkPage(c, http.StatusOK, link, form{Values: url.Values{}})
 	}
+}
+
+func (s *Server) renderLinkPage(c *gin.Context, status int, link links.Link, f form) {
 	actor, _ := currentUser(c)
 	data := linkPageData{
-		Link: link, Own: link.MayChange(actor), Address: destination.Final(link.Destination, link.UTM),
+		form: f, Link: link, Own: link.MayChange(actor), MayEnable: link.MayEnable(actor),
+		AskReason: !link.MayChange(actor), Address: destination.Final(link.Destination, link.UTM),
 		QRText: qrcode.Content(s.baseURL, link.Slug), Warning: qrcode.PrintWarning(s.baseURL), Sizes: qrcode.Sizes,
 		Done: linkDone[c.Query("done")],
 	}
@@ -375,5 +420,8 @@ func (s *Server) showLink(c *gin.Context) {
 	if title == "" {
 		title = link.Slug
 	}
-	s.render(c, http.StatusOK, "link.html", view{Title: title, Data: data})
+	if link.Held() {
+		data.Held = s.heldText(link)
+	}
+	s.render(c, status, "link.html", view{Title: title, Data: data})
 }

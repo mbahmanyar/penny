@@ -72,20 +72,38 @@ func (s *Service) pastExpiry(typed string, read, stored *time.Time) bool {
 	return read != nil && !read.After(s.now())
 }
 
-// Disable switches a link off until someone enables it again.
-func (s *Service) Disable(ctx context.Context, actor users.User, id int64) error {
+// Disable switches a link off. When an admin switches off someone else's
+// link, the link is held: only an admin can switch it on again, and the owner
+// sees who held it, when, and the reason, which may be empty. The reason is
+// ignored in every other case. A link that is already held keeps its hold.
+func (s *Service) Disable(ctx context.Context, actor users.User, id int64, reason string) error {
 	return s.change(ctx, actor, id, ownerOrAdmin, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
-		if row.DisabledAt != nil {
+		if row.UserID == actor.ID {
+			if row.DisabledAt != nil {
+				return "", nil
+			}
+			now := s.now()
+			return eventDisabled, q.SetLinkDisabled(ctx, sqlc.SetLinkDisabledParams{ID: id, DisabledAt: &now})
+		}
+		// Only an admin gets this far with someone else's link.
+		reason, problem := cleanReason(reason)
+		if problem != "" {
+			return "", users.FieldErrors{"reason": problem}
+		}
+		if row.HeldAt != nil {
 			return "", nil
 		}
-		now := s.now()
-		return eventDisabled, q.SetLinkDisabled(ctx, sqlc.SetLinkDisabledParams{ID: id, DisabledAt: &now})
+		return eventDisabled, q.HoldLink(ctx, sqlc.HoldLinkParams{ID: id, HeldAt: s.now(), HeldBy: &actor.ID, HeldReason: reason})
 	})
 }
 
-// Enable undoes Disable, whoever switched the link off.
+// Enable undoes Disable, whoever switched the link off. A held link only an
+// admin may switch on; anyone else gets ErrHeld.
 func (s *Service) Enable(ctx context.Context, actor users.User, id int64) error {
 	return s.change(ctx, actor, id, ownerOrAdmin, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
+		if row.HeldAt != nil && !actor.IsAdmin() {
+			return "", ErrHeld
+		}
 		if row.DisabledAt == nil {
 			return "", nil
 		}

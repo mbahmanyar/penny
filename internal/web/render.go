@@ -39,6 +39,7 @@ type field struct {
 
 	Optional bool
 	List     string // the ID of a list of suggestions
+	Max      int    // the most characters, or 0 for no limit
 	Step     string // for a date and time: "60" means whole minutes
 }
 

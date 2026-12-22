@@ -99,6 +99,13 @@ func (s *Service) clean(in Input) (Link, users.FieldErrors) {
 	return link, problems
 }
 
+// cleanReason checks why an admin holds a link, with the rules of a title, and
+// returns it as it is stored.
+func cleanReason(typed string) (reason, problem string) {
+	reason = strings.TrimSpace(typed)
+	return reason, textProblem(reason)
+}
+
 func cleanTags(typed string) (tags []string, problem string) {
 	tags = []string{}             // stored as an empty list, not as nothing
 	if !utf8.ValidString(typed) { // changing to lowercase would hide it

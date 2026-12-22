@@ -5,6 +5,7 @@
     {{- if not .Optional}} required{{end}}
     {{- with .List}} list="{{.}}"{{end}}
     {{- with .Step}} step="{{.}}"{{end}}
+    {{- with .Max}} maxlength="{{.}}"{{end}}
     {{- if .Problem}} aria-invalid="true" autofocus{{end}}
     {{- if or .Problem .Hint}} aria-describedby="{{.Name}}-note"{{end}}>
   {{- if .Problem}}

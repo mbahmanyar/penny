@@ -16,7 +16,7 @@ func TestOtherPeoplesLinksAreHidden(t *testing.T) {
 		"get":      getErr,
 		"edit":     s.Edit(t.Context(), sara, link.ID, Input{Destination: "https://example.com/other"}),
 		"bad edit": s.Edit(t.Context(), sara, link.ID, Input{}),
-		"disable":  s.Disable(t.Context(), sara, link.ID),
+		"disable":  s.Disable(t.Context(), sara, link.ID, ""),
 		"enable":   s.Enable(t.Context(), sara, link.ID),
 		"delete":   s.Delete(t.Context(), sara, link.ID),
 		"nobody":   s.Delete(t.Context(), users.User{}, link.ID),
@@ -59,7 +59,7 @@ func TestAdminsManageEveryLink(t *testing.T) {
 	}
 
 	for range 2 {
-		check(t, "disable", s.Disable(t.Context(), admin, link.ID))
+		check(t, "disable", s.Disable(t.Context(), admin, link.ID, ""))
 	}
 	if got, err := s.Get(t.Context(), admin, link.ID); err != nil || got.OwnerID != ali.ID || got.OwnerName != "Ali" || !got.Disabled() {
 		t.Errorf("got %+v, %v", got, err)
@@ -67,7 +67,7 @@ func TestAdminsManageEveryLink(t *testing.T) {
 	for range 2 {
 		check(t, "enable", s.Enable(t.Context(), admin, link.ID))
 	}
-	check(t, "disable by the owner", s.Disable(t.Context(), ali, link.ID))
+	check(t, "disable by the owner", s.Disable(t.Context(), ali, link.ID, ""))
 	check(t, "enable after the owner", s.Enable(t.Context(), admin, link.ID))
 
 	own := create(t, s, admin, Input{})

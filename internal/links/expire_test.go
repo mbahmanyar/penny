@@ -103,7 +103,7 @@ func TestExpiredStatusInTheList(t *testing.T) {
 	create(t, s, ali, Input{Slug: "active", Expires: "2027-01-03T18:01"})
 	create(t, s, ali, Input{Slug: "expired", Expires: "2027-01-03T18:01"})
 	both := create(t, s, ali, Input{Slug: "both", Expires: "2027-01-03T18:01"})
-	check(t, "disable", s.Disable(t.Context(), ali, both.ID))
+	check(t, "disable", s.Disable(t.Context(), ali, both.ID, ""))
 	if _, err := s.pool.Exec(t.Context(), "UPDATE links SET expires_at = $1 WHERE slug IN ('expired', 'both')", fixedNow); err != nil {
 		t.Fatal(err)
 	}

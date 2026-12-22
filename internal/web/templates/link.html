@@ -7,6 +7,9 @@
 {{- if $d.Done}}
 <p class="notice good" role="status">{{$d.Done}}</p>
 {{- end}}
+{{- if $d.Held}}
+<p class="notice wrap" role="note">{{$d.Held}}{{with $l.HeldReason}}<br>{{.}}{{end}}</p>
+{{- end}}
 <section class="card">
   <div class="field">
     <label for="short">Short address</label>
@@ -64,18 +67,36 @@
 <section class="card">
   <h2>Stop this link</h2>
   <p>
-    {{- if $l.Disabled}}Visitors see that this link is no longer available. You can enable it again at any time.
-    {{- else if not $d.Own}}Disabling can be undone.
+    {{- if and $l.Disabled (not $d.MayEnable)}}Visitors see that this link is no longer available. Only an admin can enable it again. You can still edit or delete it.
+    {{- else if $l.Disabled}}Visitors see that this link is no longer available. You can enable it again at any time.
+    {{- else if $d.AskReason}}Disabling can be undone. Until an admin enables it again, {{$l.OwnerName}} cannot switch it on.
     {{- else}}Disabling can be undone. Deleting cannot, and the short address can never be used again.{{end -}}
   </p>
+  {{- if and $d.AskReason (not $l.Disabled)}}
+  <form method="post" action="{{$path}}/disable">
+    <input type="hidden" name="back" value="{{$path}}">
+    {{- template "field" $d.ReasonField}}
+    <div class="actions">
+      <button class="button plain" type="submit">Disable</button>
+    </div>
+  </form>
+  {{- else}}
   <div class="actions">
-    <form method="post" action="{{$path}}/{{if $l.Disabled}}enable{{else}}disable{{end}}">
+    {{- if not $l.Disabled}}
+    <form method="post" action="{{$path}}/disable">
       <input type="hidden" name="back" value="{{$path}}">
-      <button class="button plain" type="submit">{{if $l.Disabled}}Enable{{else}}Disable{{end}}</button>
+      <button class="button plain" type="submit">Disable</button>
     </form>
+    {{- else if $d.MayEnable}}
+    <form method="post" action="{{$path}}/enable">
+      <input type="hidden" name="back" value="{{$path}}">
+      <button class="button plain" type="submit">Enable</button>
+    </form>
+    {{- end}}
     {{- if $d.Own}}
     <a class="button danger" href="{{$path}}/delete">Delete</a>
     {{- end}}
   </div>
+  {{- end}}
 </section>
 {{end}}
