@@ -205,20 +205,28 @@ time { white-space: nowrap; }
 .clip { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .row-actions { display: flex; align-items: baseline; gap: 0 var(--s3); }
 .count { text-align: right; font-variant-numeric: tabular-nums; }
-.phone { display: none; } /* what the heads of the columns say, for a narrow screen */
+.phone { display: none; } /* what the head of a column says, where the heads are hidden */
 a.badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s3); margin-top: var(--s4); }
 
 /* Before the columns run out of room, the actions go below each other. */
-@media (max-width: 60rem) { .row-actions { flex-wrap: wrap; } }
+@media (max-width: 64rem) { .row-actions { flex-wrap: wrap; } }
 
 @media (max-width: 40rem) {
   thead { position: absolute; left: -999rem; }
   table, tbody { display: block; }
   tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
   td { display: block; padding: var(--s1) 0; border: 0; }
-  .count { text-align: left; }
-  .phone { display: inline; }
+}
+
+/* The list of links has more columns, so it needs a wider screen to be a table. */
+@media (max-width: 60rem) {
+  .link-list thead { position: absolute; left: -999rem; }
+  table.link-list, .link-list tbody { display: block; }
+  .link-list tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+  .link-list td { display: block; padding: var(--s1) 0; border: 0; }
+  .link-list .count { text-align: left; }
+  .link-list .phone { display: inline; }
 }
 
 .short { max-width: 27rem; }

@@ -3,7 +3,7 @@
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
 Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
-overview for admins who can stop any link, QR codes for print, links that expire, and links with a password. Click statistics come next. See
+overview for admins who can stop any link, QR codes for print, links that expire, links with a password, and click statistics. See
 [docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
@@ -36,7 +36,7 @@ You need Docker with Compose.
 The token changes each time Penny starts, and stops working once an admin exists.
 
 To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the supplied HTTPS proxy, a server that
-already has one (such as Dokploy) and CDNs.
+already has one (such as Dokploy), CDNs and visitors' countries.
 
 If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 
@@ -59,7 +59,8 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   where visitors came from.
 - **Everyone's links**: admins can choose "All links" or a person on the Links page. They can open any link and disable or enable
   it, but only its owner edits or deletes it, even when the owner is another admin.
-- **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you if you remove them.
+- **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you, with their clicks,
+  if you remove them.
 - **Add someone**: on the Users page, add the person and send them the link that Penny shows. They choose their own password with it.
 - **Forgotten password**: an admin creates a new link on the person's page.
 - **No admin can log in**: run this on the server, and open the link that it prints.
@@ -70,6 +71,30 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 
 - **The bare domain**: `ROOT_REDIRECT_URL` in `.env` sends people who open it to your main website instead of the dashboard.
 - **Your brand**: set a colour and a logo in `.env`. See `.env.example`.
+
+## Click figures
+
+- **Where**: a link's page shows its clicks. "Analytics" shows all your links together, or those with one tag, and the 10 with the
+  most clicks. Admins can also choose all links or one person's. The list of links shows each link's clicks since counting began,
+  and can be sorted by them.
+- **What you see**: for the last 24 hours, 7, 30 or 90 days, or days that you choose: total clicks, unique visitors, clicks over
+  time, countries, devices, browsers, operating systems, referring sites, and how many came from the QR code. A click appears
+  within a minute.
+- **What counts**: each visit that Penny sends on to the destination, also after a password. Password pages, fallback addresses,
+  links that are no longer available and `HEAD` requests do not.
+- **Unique visitors** are an estimate. A visitor, meaning one address with one browser, counts once a day, and again on another
+  day. People who share an address and a browser count as one, and after a restart of Penny someone can count twice that day.
+- **Bots**, such as crawlers, link previews and `curl`, are left out, and the page says how many clicks that were. A bot that
+  pretends to be a browser counts as a person.
+- **Privacy**: Penny stores no visitor address or full browser name, sets no cookie to count, and keeps only the domain of a
+  referring site.
+- **Countries** need a CDN that reports them or a GeoLite2 database; see [docs/deployment.md](docs/deployment.md#visitors-countries).
+  Otherwise they are "Unknown".
+- **Deleted links** and their clicks disappear from all figures, also for past days. Disable a link to keep them.
+- **CSV**: "Download as CSV" gives one line for each link and day with clicks, for the range and filters on the page: day, short
+  address, title, tags, owner, clicks and unique visitors. It is UTF-8 text, separated by commas; if your spreadsheet shows one
+  column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run. A
+  very large file must finish within 30 seconds; if it does not, choose a shorter range or one tag.
 
 ## Development
 

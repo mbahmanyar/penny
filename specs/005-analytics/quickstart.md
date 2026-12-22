@@ -36,15 +36,27 @@ Use a private window as the visitor. Wait up to 60 seconds before looking at fig
 | 13 | As the admin, choose "All links", then A | Everyone's figures, then A's | 4 |
 | 14 | As A, open the delete page of a clicked link, then delete it | The warning; its clicks are gone from the overview | 4 |
 | 15 | Remove A as the admin | A's figures are now the admin's | 4 |
-| 16 | Send `CF-IPCountry: DE` with `PROXY_PROVIDER=cloudflare`, from a trusted and an untrusted address | Germany, then Unknown | 5 |
-| 17 | Set `GEOIP_DB_PATH` to a real file, then to a missing one | A country for a public address; then a warning, and Penny works | 5 |
+| 16 | Send `CF-IPCountry: DE` with a browser's name (see below) and `PROXY_PROVIDER=cloudflare`, from a trusted and an untrusted address | Germany, then Unknown | 5 |
+| 17 | Set `GEOIP_DB_PATH` to a real file, then to a missing one, and visit with a browser's name (see below) | A country for a public address; then a warning, and Penny works | 5 |
 | 18 | Turn JavaScript off and repeat 6 | The table shows the numbers | 1 |
+| 19 | With a timer, starting from the list: how many people used one link in the last 7 days, and from which country most? | Answered in under 15 seconds (SC-004) | 1 |
+
+For 16 and 17, `curl` needs a normal browser name, such as
+`-A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0'`, because its own counts as a bot.
 
 ## Check that clicks are not lost
 
 1. Send visits, run `docker compose restart app` within a second, and compare. Expected: every answered visit is counted.
 2. Run `docker compose pause postgres` for 20 seconds after some visits, then `unpause`. Expected: the clicks appear, each once, and
    `click_count` equals the clicks that are not bots.
+3. Block only the writing of clicks for a minute, and visit links meanwhile:
+
+   ```sh
+   docker compose exec postgres psql -U penny -d penny -c "BEGIN; LOCK TABLE clicks IN EXCLUSIVE MODE; SELECT pg_sleep(60); COMMIT;"
+   ```
+
+   This mode still lets the figures be read, and a redirect does not use `clicks`. Expected: redirects are answered as fast as
+   before; within 10 seconds of the end, every click is there once, and `click_count` equals the clicks that are not bots.
 
 ## Check the speed
 
