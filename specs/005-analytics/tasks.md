@@ -20,8 +20,8 @@
 
 **Purpose**: The dependencies and files that the plan allows.
 
-- [ ] T001 [P] Add `github.com/mileusna/useragent` v1.3.5, `github.com/x-way/crawlerdetect` v0.2.33 and `github.com/oschwald/maxminddb-golang/v2` v2.10.0 to `go.mod` and `go.sum`, and make `golang.org/x/text` a direct dependency. Do not run `go mod tidy` until all four are imported, because it would remove them
-- [ ] T002 [P] Copy `uPlot.iife.min.js` and `uPlot.min.css` from the npm package `uplot` 1.6.32 to `internal/web/static/uPlot.min.js` and `internal/web/static/uPlot.min.css`, unchanged, and its MIT licence to `internal/web/uPlot.LICENSE`, beside `htmx.LICENSE`
+- [X] T001 [P] Add `github.com/mileusna/useragent` v1.3.5, `github.com/x-way/crawlerdetect` v0.2.33 and `github.com/oschwald/maxminddb-golang/v2` v2.10.0 to `go.mod` and `go.sum`, and make `golang.org/x/text` a direct dependency. Do not run `go mod tidy` until all four are imported, because it would remove them
+- [X] T002 [P] Copy `uPlot.iife.min.js` and `uPlot.min.css` from the npm package `uplot` 1.6.32 to `internal/web/static/uPlot.min.js` and `internal/web/static/uPlot.min.css`, unchanged, and its MIT licence to `internal/web/uPlot.LICENSE`, beside `htmx.LICENSE`
 
 **Checkpoint**: `go build ./...` succeeds and all 004 tests still pass.
 
