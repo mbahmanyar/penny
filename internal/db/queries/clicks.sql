@@ -89,3 +89,23 @@ WHERE l.deleted_at IS NULL
   AND c.ts >= @starts_at AND c.ts < @ends_at
   AND NOT c.is_bot
 GROUP BY GROUPING SETS ((c.country), (c.device), (c.browser), (c.os), (c.referrer_domain), (l.id, l.slug, l.title));
+
+-- name: CountClicksPerLinkAndDay :many
+-- The lines of a file: each link and day with clicks. It covers the same clicks
+-- as the four above. days holds the start of each day, in order; the first may
+-- begin before starts_at. The position is that in days, from 1. Slugs are
+-- sorted by their bytes, which is the same on every database.
+SELECT width_bucket(c.ts, @days::timestamptz[])::int AS position,
+  l.slug, l.title, l.tags, u.name AS owner_name,
+  count(*) AS clicks, count(DISTINCT c.visitor_hash) AS visitors
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+JOIN users u ON u.id = l.user_id
+WHERE l.deleted_at IS NULL
+  AND (sqlc.narg(link_id)::bigint IS NULL OR l.id = sqlc.narg(link_id))
+  AND (sqlc.narg(owner_id)::bigint IS NULL OR l.user_id = sqlc.narg(owner_id))
+  AND (@tag::text = '' OR @tag = ANY (l.tags))
+  AND c.ts >= @starts_at AND c.ts < @ends_at
+  AND NOT c.is_bot
+GROUP BY position, l.id, u.id
+ORDER BY position, l.slug COLLATE "C";

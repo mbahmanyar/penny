@@ -2,13 +2,16 @@ package web
 
 import (
 	"context"
+	"encoding/csv"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"penny/internal/analytics"
+	"penny/internal/db/dbtest"
 )
 
 // recorded returns what one request adds to the clicks: how many, and how many
@@ -277,7 +281,7 @@ func TestOverviewPage(t *testing.T) {
 		t.Errorf("the top links lead to %v, want %v", got, want)
 	}
 	order := []string{`name="range"`, `name="from"`, `name="to"`, `name="tag"`, "Total clicks", returning, "by bots", "Clicks over time", ">Countries<",
-		">Devices<", ">Browsers<", ">Operating systems<", ">Referring sites<", ">QR code compared with others<", ">Top links<"}
+		">Devices<", ">Browsers<", ">Operating systems<", ">Referring sites<", ">QR code compared with others<", ">Top links<", downloadText}
 	for i := 1; i < len(order); i++ {
 		if strings.Index(page, order[i-1]) > strings.Index(page, order[i]) {
 			t.Errorf("%q comes after %q", order[i-1], order[i])
@@ -440,6 +444,294 @@ func TestAnalyticsInTheNavigation(t *testing.T) {
 			if !regexp.MustCompile(`<nav aria-label="Main">\s*<a href="/app">Links</a>\s*<a href="/app/analytics">Analytics</a>`).MatchString(page) {
 				t.Errorf("%s, %s: no link to the overview after that to the list", name, path)
 			}
+		}
+	}
+}
+
+const (
+	fileStart    = "\xef\xbb\xbfday,short_address,title,tags,owner,clicks,unique_visitors\n"
+	downloadText = ">Download as CSV</a>"
+)
+
+// fileLink returns the address that the page offers its file at, or "".
+func fileLink(page string) string {
+	m := regexp.MustCompile(`<a class="button plain" href="([^"]+)"` + downloadText).FindStringSubmatch(page)
+	if m == nil {
+		return ""
+	}
+	return html.UnescapeString(m[1])
+}
+
+// wantFile checks the headers of a file and returns its lines after the first.
+func wantFile(t *testing.T, what string, res *http.Response, name string) []string {
+	t.Helper()
+	wantStatus(t, what, res, 200)
+	for header, want := range map[string]string{
+		"Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="` + name + `"`,
+		"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+	} {
+		if got := res.Header.Values(header); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: %s is %q, want %q", what, header, got, want)
+		}
+	}
+	content, found := strings.CutPrefix(body(t, res), fileStart)
+	if !found {
+		t.Errorf("%s: the file starts with %.100q", what, content)
+	}
+	return strings.Split(strings.TrimSuffix(content, "\n"), "\n")
+}
+
+// wantNoFile checks that an answer is a page.
+func wantNoFile(t *testing.T, what string, res *http.Response) {
+	t.Helper()
+	if kind, name := res.Header.Get("Content-Type"), res.Header.Get("Content-Disposition"); kind != "text/html; charset=utf-8" || name != "" {
+		t.Errorf("%s: the answer is %q, %q", what, kind, name)
+	}
+	if got := res.Header.Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("%s: Cache-Control is %q", what, got)
+	}
+}
+
+func TestFilesOfClicks(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	path := s.addLink(admin, url.Values{"slug": {"summer-sale"}, "title": {"=1+1"}, "tags": {"summer, sale"}})
+	s.addLink(admin, url.Values{"slug": {"_other"}, "tags": {"summer"}})
+	january := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+	s.addClicks("summer-sale", stored{at: january, visitor: 1}, stored{at: january, visitor: 1}, stored{at: january, visitor: 2},
+		stored{at: january, bot: true}, stored{at: january.Add(48 * time.Hour)}, stored{at: january.Add(72 * time.Hour)})
+	s.addClicks("_other", stored{at: january})
+
+	const query, days = "?range=custom&from=2026-01-05&to=2026-01-07", "2026-01-05-to-2026-01-07.csv"
+	const other = "2026-01-05,https://links.example.com/_other,,summer,Bita,1,1"
+	link := []string{
+		`2026-01-05,https://links.example.com/summer-sale,'=1+1,"summer, sale",Bita,3,2`,
+		`2026-01-07,https://links.example.com/summer-sale,'=1+1,"summer, sale",Bita,1,1`,
+	}
+	for _, tc := range []struct {
+		address, name string
+		want          []string
+	}{
+		{"/app/analytics.csv" + query, "penny-clicks-" + days, []string{other, link[0], link[1]}},
+		{"/app/analytics.csv" + query + "&tag=sale", "penny-clicks-" + days, link},
+		{"/app/analytics.csv" + query + "&tag=winter", "penny-clicks-" + days, []string{""}},
+		{path + "/clicks.csv" + query, "summer-sale-clicks-" + days, link},
+		// One link has no filter.
+		{path + "/clicks.csv" + query + "&tag=winter", "summer-sale-clicks-" + days, link},
+		{"/app/links/2/clicks.csv" + query, "_other-clicks-" + days, []string{other}},
+	} {
+		if got := wantFile(t, tc.address, s.get(tc.address, admin), tc.name); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: the lines are %q, want %q", tc.address, got, tc.want)
+		}
+	}
+
+	// Without a range, the file covers 30 days, as the page does. Nobody has
+	// clicked in them.
+	name := func(start string) string {
+		today := time.Now().UTC()
+		return start + "-clicks-" + today.AddDate(0, 0, -29).Format(time.DateOnly) + "-to-" + today.Format(time.DateOnly) + ".csv"
+	}
+	for address, start := range map[string]string{"/app/analytics.csv": "penny", path + "/clicks.csv?range=anything": "summer-sale"} {
+		want := name(start)
+		res := s.get(address, admin)
+		if again := name(start); again != want && strings.Contains(res.Header.Get("Content-Disposition"), again) {
+			want = again // it was midnight
+		}
+		if got := wantFile(t, address, res, want); !slices.Equal(got, []string{""}) {
+			t.Errorf("%s: the lines are %q", address, got)
+		}
+	}
+}
+
+func TestDaysOfAFileAreThoseOfTheInstance(t *testing.T) {
+	tehran, err := time.LoadLocation("Asia/Tehran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newSiteIn(t, testBase, dbtest.Pool(t), tehran)
+	admin := sessionCookie(t, s.post("/setup", s.setupValues()))
+	s.addLink(admin, url.Values{"slug": {"sale"}})
+	s.addClicks("sale", stored{at: time.Date(2026, 1, 5, 20, 29, 0, 0, time.UTC)}, stored{at: time.Date(2026, 1, 5, 20, 30, 0, 0, time.UTC)})
+	got := wantFile(t, "file", s.get("/app/analytics.csv?range=custom&from=2026-01-06&to=2026-01-06", admin), "penny-clicks-2026-01-06-to-2026-01-06.csv")
+	if want := []string{"2026-01-06,https://links.example.com/sale,,,Bita,1,1"}; !slices.Equal(got, want) {
+		t.Errorf("the lines are %q, want %q", got, want)
+	}
+}
+
+// Each page offers the file of what it shows.
+func TestDownloadOnThePages(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	path := s.addLink(admin, url.Values{"slug": {"sale"}, "tags": {"summer sale, a&b"}})
+	s.addLink(admin, url.Values{"slug": {"other"}})
+	january := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+	s.addClicks("sale", stored{}, stored{}, stored{at: time.Now().Add(-40 * 24 * time.Hour)}, stored{at: january}, stored{bot: true})
+	s.addClicks("other", stored{}, stored{at: time.Now().Add(-20 * time.Hour)}, stored{at: january}, stored{at: january})
+
+	for _, tc := range []struct{ page, file, clicks string }{
+		{"/app/analytics", "/app/analytics.csv?range=30d", "4"},
+		{"/app/analytics?range=anything&tag=", "/app/analytics.csv?range=30d", "4"},
+		{"/app/analytics?range=24h", "/app/analytics.csv?range=24h", "4"},
+		{"/app/analytics?range=90d&tag=+Summer+SALE%00+", "/app/analytics.csv?range=90d&tag=summer+sale", "3"},
+		{"/app/analytics?range=7d&from=2026-01-05&to=2026-01-07&tag=a%26b", "/app/analytics.csv?range=7d&tag=a%26b", "2"},
+		{"/app/analytics?range=custom&from=2026-01-05&to=2026-01-07&tag=a%26b", "/app/analytics.csv?from=2026-01-05&range=custom&tag=a%26b&to=2026-01-07", "1"},
+		{path, path + "/clicks.csv?range=30d", "2"},
+		{path + "?range=24h&tag=winter", path + "/clicks.csv?range=24h", "2"},
+		{path + "?range=custom&from=2026-01-05&to=2026-01-05", path + "/clicks.csv?from=2026-01-05&range=custom&to=2026-01-05", "1"},
+		// Without clicks, there is still a file.
+		{"/app/analytics?tag=winter", "/app/analytics.csv?range=30d&tag=winter", "0"},
+		{path + "?range=custom&from=2026-01-06&to=2026-01-06", path + "/clicks.csv?from=2026-01-06&range=custom&to=2026-01-06", "0"},
+	} {
+		page := body(t, s.get(tc.page, admin))
+		if got := total(page, "Total clicks"); got != tc.clicks {
+			t.Errorf("%s: %s clicks, want %s", tc.page, got, tc.clicks)
+		}
+		address := fileLink(page)
+		if address != tc.file {
+			t.Errorf("%s: the file is at %q, want %q", tc.page, address, tc.file)
+			continue
+		}
+		res := s.get(address, admin)
+		wantStatus(t, address, res, 200)
+		lines, err := csv.NewReader(res.Body).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := 0
+		for _, line := range lines[1:] {
+			n, err := strconv.Atoi(line[5])
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum += n
+		}
+		if strconv.Itoa(sum) != tc.clicks {
+			t.Errorf("%s: %d clicks in the file, want %s", address, sum, tc.clicks)
+		}
+	}
+	for _, page := range []string{"/app/analytics", path} {
+		if got := fileLink(body(t, s.get(page+"?range=custom&from=2026-02-30", admin))); got != "" {
+			t.Errorf("%s offers the file of a refused range at %q", page, got)
+		}
+	}
+}
+
+func TestFileOfARefusedRange(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	path := s.addLink(admin, url.Values{"slug": {"sale"}, "tags": {"summer"}})
+	s.addClicks("sale", stored{})
+	for page, file := range map[string]string{"/app/analytics": "/app/analytics.csv", path: path + "/clicks.csv"} {
+		for query, problem := range map[string]string{
+			"?tag=summer&range=custom":                               `id="from-note">Enter a day that exists`,
+			"?tag=summer&range=custom&from=2026-03-02&to=2026-03-01": `id="to-note">The last day cannot be before the first.`,
+		} {
+			res := s.get(file+query, admin)
+			wantStatus(t, file+query, res, 422)
+			wantNoFile(t, file+query, res)
+			got := body(t, res)
+			wantOnPage(t, file+query, got, problem, `method="get" action="`+page+`"`)
+			wantNotOnPage(t, file+query, got, "Total clicks", downloadText)
+			if got != body(t, s.get(page+query, admin)) {
+				t.Errorf("%s: this is not the page itself", file+query)
+			}
+		}
+	}
+}
+
+func TestWhoGetsFiles(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	admins := s.addLink(admin, url.Values{"slug": {"admins"}})
+	members := s.addLink(member, url.Values{"slug": {"members"}})
+	s.addClicks("admins", stored{})
+	s.addClicks("members", stored{})
+
+	wantLines := func(what string, res *http.Response, slugs ...string) {
+		t.Helper()
+		wantStatus(t, what, res, 200)
+		lines := strings.Split(strings.TrimSpace(body(t, res)), "\n")[1:]
+		if len(lines) != len(slugs) {
+			t.Fatalf("%s: the lines are %q", what, lines)
+		}
+		for i, slug := range slugs {
+			if !strings.Contains(lines[i], testBase+"/"+slug+",") {
+				t.Errorf("%s: line %d is %q", what, i, lines[i])
+			}
+		}
+	}
+	for _, query := range []string{"", "?owner=all", "?owner=1", "?owner=99"} {
+		wantLines("a user"+query, s.get("/app/analytics.csv"+query, member), "members")
+	}
+	wantLines("an admin", s.get("/app/analytics.csv", admin), "admins")
+	wantLines("an admin, someone else's link", s.get(members+"/clicks.csv", admin), "members")
+
+	unknown := s.get("/app/links/99/clicks.csv", member)
+	wantStatus(t, "unknown", unknown, 404)
+	wantNoFile(t, "unknown", unknown)
+	want := body(t, unknown)
+	for _, address := range []string{admins + "/clicks.csv", admins + "/clicks.csv?range=custom", "/app/links/99/clicks.csv?range=custom", "/app/links/x/clicks.csv"} {
+		res := s.get(address, member)
+		wantStatus(t, address, res, 404)
+		wantNoFile(t, address, res)
+		if body(t, res) != want {
+			t.Errorf("%s: the page is not that of an unknown link", address)
+		}
+	}
+	s.post(members+"/delete", nil, member)
+	wantStatus(t, "deleted", s.get(members+"/clicks.csv", member), 404)
+
+	for _, address := range []string{"/app/analytics.csv", admins + "/clicks.csv"} {
+		wantRedirect(t, "signed out", s.get(address+"?range=7d"), "/login?next="+url.QueryEscape(address+"?range=7d"))
+		r := httptest.NewRequest(http.MethodGet, testBase+address, nil)
+		r.Header.Set("HX-Request", "true")
+		if got := s.do(r).Header.Get("HX-Redirect"); got != "/login" {
+			t.Errorf("%s: htmx is sent to %q", address, got)
+		}
+		r = httptest.NewRequest(http.MethodHead, testBase+address, nil)
+		r.AddCookie(admin)
+		wantStatus(t, "HEAD", s.do(r), 404) // as for every page of the dashboard
+	}
+}
+
+func TestFilesThatFail(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	path := s.addLink(admin, url.Values{"slug": {"sale"}})
+	closed, err := pgxpool.NewWithConfig(t.Context(), s.pool.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	s.analytics = analytics.NewService(closed, s.links, time.UTC)
+	for _, address := range []string{"/app/analytics.csv", path + "/clicks.csv"} {
+		res := s.get(address, admin)
+		wantStatus(t, address, res, 500)
+		wantNoFile(t, address, res)
+		wantOnPage(t, address, body(t, res), "Something went wrong")
+	}
+}
+
+// slowReader is someone whose browser takes the answer slowly. It notes how
+// many database connections are in use while it does.
+type slowReader struct {
+	*httptest.ResponseRecorder
+	pool *pgxpool.Pool
+	held int32
+}
+
+func (w *slowReader) Write(b []byte) (int, error) {
+	w.held = max(w.held, w.pool.Stat().AcquiredConns())
+	return w.ResponseRecorder.Write(b)
+}
+
+func TestDownloadHoldsNoConnection(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	path := s.addLink(admin, url.Values{"slug": {"sale"}})
+	s.addClicks("sale", stored{})
+	for _, address := range []string{"/app/analytics.csv", path + "/clicks.csv"} {
+		r := httptest.NewRequest(http.MethodGet, testBase+address, nil)
+		r.AddCookie(admin)
+		w := &slowReader{ResponseRecorder: httptest.NewRecorder(), pool: s.pool}
+		s.ServeHTTP(w, r)
+		if w.Code != 200 || w.Body.Len() <= len(fileStart) || w.held != 0 {
+			t.Errorf("%s: status %d, %d bytes, %d connections in use", address, w.Code, w.Body.Len(), w.held)
 		}
 	}
 }

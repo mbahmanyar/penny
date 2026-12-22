@@ -204,7 +204,7 @@ func TestFiguresOnTheLinkPage(t *testing.T) {
 		t.Errorf("%d bars, %d of them hidden", bars, hidden)
 	}
 	order := []string{"Where it leads", `name="range"`, "Total clicks", returning, "by bots", "Clicks over time", ">Countries<",
-		">Devices<", ">Browsers<", ">Operating systems<", ">Referring sites<", ">QR code compared with others<", `id="qr-title"`,
+		">Devices<", ">Browsers<", ">Operating systems<", ">Referring sites<", ">QR code compared with others<", downloadText, `id="qr-title"`,
 		"Stop this link"}
 	for i := 1; i < len(order); i++ {
 		if strings.Index(page, order[i-1]) > strings.Index(page, order[i]) {

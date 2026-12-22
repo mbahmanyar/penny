@@ -433,7 +433,7 @@ func (s *Server) renderLinkPage(c *gin.Context, status int, link links.Link, f f
 	}
 	asked := askedRange(c)
 	figures, err := s.analytics.OfLink(c.Request.Context(), actor, link.ID, asked)
-	if data.Stats, err = newFiguresSection(asked, figures, err); err != nil {
+	if data.Stats, err = newFiguresSection(asked, figures, err, linkPath(link.ID)+"/clicks.csv", ""); err != nil {
 		s.refused(c, err)
 		return
 	}

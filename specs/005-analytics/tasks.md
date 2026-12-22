@@ -104,13 +104,13 @@ with a link whose title starts with `=`.
 
 ### Tests
 
-- [ ] T028 [P] [US3] Test `internal/analytics/csv_test.go`: the columns and order of contracts/http.md "Files"; one row per link and day with clicks, by day and then slug; days in the instance time zone; clicks add up to the total of the same range and filters, also for 24 hours; bots left out; cells starting with `=`, `+`, `-` or `@` get a `'`, others do not; commas, quotes, line breaks and non-Latin letters survive reading back; a UTF-8 mark at the start; the first line only without clicks
-- [ ] T029 [P] [US3] Test both addresses in `internal/web/analytics_test.go`: content type, file names, `private, no-store`, 422 for a refused range, a failed query gives the usual error page and not a download, and a download link on each page that keeps the range and filters
+- [X] T028 [P] [US3] Test `internal/analytics/csv_test.go`: the columns and order of contracts/http.md "Files"; one row per link and day with clicks, by day and then slug; days in the instance time zone; clicks add up to the total of the same range and filters, also for 24 hours; bots left out; cells starting with `=`, `+`, `-` or `@` get a `'`, others do not; commas, quotes, line breaks and non-Latin letters survive reading back; a UTF-8 mark at the start; the first line only without clicks
+- [X] T029 [P] [US3] Test both addresses in `internal/web/analytics_test.go`: content type, file names, `private, no-store`, 422 for a refused range, a failed query gives the usual error page and not a download, and a download link on each page that keeps the range and filters
 
 ### Implementation
 
-- [ ] T030 [US3] Add the query for clicks per link and day to `internal/db/queries/clicks.sql`, and write `internal/analytics/csv.go`, which returns the finished file and holds no database connection afterwards (FR-026, FR-027; needs T019, T025, T028)
-- [ ] T031 [US3] Add GET `/app/analytics.csv` and `/app/links/:id/clicks.csv` in `internal/web/analytics.go`, register them in `internal/web/server.go`, and link them from `internal/web/templates/figures.html`. Send the headers and file only once the file is complete (needs T026, T029, T030)
+- [X] T030 [US3] Add the query for clicks per link and day to `internal/db/queries/clicks.sql`, and write `internal/analytics/csv.go`, which returns the finished file and holds no database connection afterwards (FR-026, FR-027; needs T019, T025, T028)
+- [X] T031 [US3] Add GET `/app/analytics.csv` and `/app/links/:id/clicks.csv` in `internal/web/analytics.go`, register them in `internal/web/server.go`, and link them from `internal/web/templates/figures.html`. Send the headers and file only once the file is complete (needs T026, T029, T030)
 
 **Checkpoint**: Reports can be made outside Penny.
 

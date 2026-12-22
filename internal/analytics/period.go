@@ -41,6 +41,13 @@ type Period struct {
 // Hourly reports whether the period is divided into hours rather than days.
 func (p Period) Hourly() bool { return p.Range == Range24Hours }
 
+// days returns the start of each day that the period touches, also when it is
+// divided into hours. The first can start before the period does.
+func (p Period) days() []time.Time {
+	first, last := p.Starts[0], p.Starts[len(p.Starts)-1]
+	return days(dayOf(first), dayOf(last), first.Location())
+}
+
 const (
 	missingDay = "Enter a day that exists, like 2026-12-22."
 	tooEarly   = "Choose a day in 2026 or later. Penny has no clicks from before."

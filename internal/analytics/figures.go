@@ -88,23 +88,33 @@ func NewService(pool *pgxpool.Pool, links *links.Service, zone *time.Location) *
 // else gets users.ErrNotFound, whatever the range. A custom range that makes no
 // sense gives users.FieldErrors under "from" and "to".
 func (s *Service) OfLink(ctx context.Context, actor users.User, id int64, r Range) (Figures, error) {
+	return ofLink(ctx, s, actor, id, r, func(which sqlc.CountClicksParams, p Period) (Figures, error) {
+		return s.read(ctx, which, p)
+	})
+}
+
+// ofLink reads something about the clicks on one link in a range, under the
+// rules of OfLink.
+func ofLink[T any](ctx context.Context, s *Service, actor users.User, id int64, r Range,
+	read func(sqlc.CountClicksParams, Period) (T, error)) (T, error) {
+	var none T
 	if _, err := s.links.Get(ctx, actor, id); err != nil {
-		return Figures{}, err
+		return none, err
 	}
 	period, problems := r.period(s.now(), s.zone)
 	if len(problems) > 0 {
-		return Figures{}, problems
+		return none, problems
 	}
-	f, err := s.read(ctx, sqlc.CountClicksParams{LinkID: &id}, period)
+	out, err := read(sqlc.CountClicksParams{LinkID: &id}, period)
 	if err != nil {
-		return Figures{}, err
+		return none, err
 	}
 	// The queries leave out a link that was deleted since the check above, which
 	// would look like a link without clicks.
 	if _, err := s.links.Get(ctx, actor, id); err != nil {
-		return Figures{}, err
+		return none, err
 	}
-	return f, nil
+	return out, nil
 }
 
 // Overview returns the figures of all links that the owner and tag of the filter
@@ -112,15 +122,25 @@ func (s *Service) OfLink(ctx context.Context, actor users.User, id int64, r Rang
 // filter does not matter. A custom range that makes no sense gives
 // users.FieldErrors, as in OfLink.
 func (s *Service) Overview(ctx context.Context, actor users.User, filter links.Filter, r Range) (Figures, error) {
+	return ofLinks(s, actor, filter, r, func(which sqlc.CountClicksParams, p Period) (Figures, error) {
+		return s.read(ctx, which, p)
+	})
+}
+
+// ofLinks reads something about the clicks on several links in a range, under
+// the rules of Overview.
+func ofLinks[T any](s *Service, actor users.User, filter links.Filter, r Range,
+	read func(sqlc.CountClicksParams, Period) (T, error)) (T, error) {
+	var none T
 	period, problems := r.period(s.now(), s.zone)
 	if len(problems) > 0 {
-		return Figures{}, problems
+		return none, problems
 	}
-	f, err := s.read(ctx, sqlc.CountClicksParams{OwnerID: filter.Owner(actor), Tag: filter.Clean(actor).Tag}, period)
+	out, err := read(sqlc.CountClicksParams{OwnerID: filter.Owner(actor), Tag: filter.Clean(actor).Tag}, period)
 	if err != nil {
-		return Figures{}, err
+		return none, err
 	}
-	return f, nil
+	return out, nil
 }
 
 // read counts the clicks on one link, or on those of an owner and with a tag.

@@ -103,7 +103,7 @@ Versions were checked on 2026-12-22. Findings marked **Checked** were tried in s
 | Different marks | 0.34 s |
 | Clicks per day | 0.18 s |
 | All breakdowns and top links | 0.32 s |
-| CSV, 167,000 rows, without sending | 0.22 s |
+| CSV, 167,000 rows, without sending (early trial; the finished query is under "CSV") | 0.22 s |
 
 - **Size**: about 200 MB per million clicks, indexes included.
 - **Alternatives considered**: a table of daily sums, which the PRD puts under "Later".
@@ -122,7 +122,8 @@ Versions were checked on 2026-12-22. Findings marked **Checked** were tried in s
 - **Decision**: `encoding/csv` with a UTF-8 mark at the start, so that Excel reads non-Latin letters. The whole file is made in
   memory and the database connection given back before the first byte is sent.
 - **Rationale**: a slow download would otherwise hold a connection that redirects need, and an error partway would leave a file that
-  looks complete. The query for 167,000 rows took 0.22 s.
+  looks complete. The finished query, which also counts visitors and sorts, took about 0.8 s for 171,000 rows. That file has 20 MB and
+  needs about 100 MB of memory while it is made.
 - **Alternatives considered**: sending rows as they are read, for the two reasons above.
 - **Safe cells**: `'` is put before a cell that starts with `=`, `+`, `-` or `@`.
 - **Days** are written as `2026-12-22`, and tags are joined with a comma and a space in one cell.

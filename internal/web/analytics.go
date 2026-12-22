@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -29,10 +30,63 @@ type overviewData struct {
 // overview shows the figures of all of the person's links together.
 func (s *Server) overview(c *gin.Context) {
 	actor, _ := currentUser(c)
-	data := overviewData{Filter: links.Filter{Tag: c.Query("tag")}.Clean(actor)}
-	asked := askedRange(c)
-	figures, err := s.analytics.Overview(c.Request.Context(), actor, data.Filter, asked)
-	if data.Stats, err = newFiguresSection(asked, figures, err); err != nil {
+	filter := overviewFilter(c)
+	figures, err := s.analytics.Overview(c.Request.Context(), actor, filter, askedRange(c))
+	s.renderOverview(c, filter, figures, err)
+}
+
+// overviewFile sends the clicks of all of the person's links as a file.
+func (s *Server) overviewFile(c *gin.Context) {
+	actor, _ := currentUser(c)
+	filter := overviewFilter(c)
+	file, err := s.analytics.OverviewFile(c.Request.Context(), actor, filter, askedRange(c), s.shortAddress)
+	if err != nil {
+		s.renderOverview(c, filter, analytics.Figures{}, err)
+		return
+	}
+	sendFile(c, "penny", file)
+}
+
+// linkFile sends the clicks on one link as a file.
+func (s *Server) linkFile(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
+	}
+	actor, _ := currentUser(c)
+	file, err := s.analytics.LinkFile(c.Request.Context(), actor, link.ID, askedRange(c), s.shortAddress)
+	var problems users.FieldErrors
+	switch {
+	case errors.As(err, &problems):
+		s.renderLinkPage(c, http.StatusUnprocessableEntity, link, form{Values: url.Values{}})
+	case err != nil:
+		s.refused(c, err)
+	default:
+		sendFile(c, link.Slug, file)
+	}
+}
+
+// sendFile sends a finished file as a download, named after what it is about
+// and the days that it covers.
+func sendFile(c *gin.Context, about string, f analytics.File) {
+	// Slugs contain only a-z, 0-9, - and _, so the name needs no quoting.
+	name := about + "-clicks-" + f.First.Format(time.DateOnly) + "-to-" + f.Last.Format(time.DateOnly) + ".csv"
+	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", f.Content)
+}
+
+// overviewFilter is the filter in the address, as it is applied.
+func overviewFilter(c *gin.Context) links.Filter {
+	actor, _ := currentUser(c)
+	return links.Filter{Tag: c.Query("tag")}.Clean(actor)
+}
+
+// renderOverview shows the page with the service's answer for the range in the
+// address.
+func (s *Server) renderOverview(c *gin.Context, filter links.Filter, figures analytics.Figures, err error) {
+	actor, _ := currentUser(c)
+	data := overviewData{Filter: filter}
+	if data.Stats, err = newFiguresSection(askedRange(c), figures, err, "/app/analytics.csv", filter.Tag); err != nil {
 		s.fail(c, err)
 		return
 	}
@@ -71,8 +125,8 @@ func (s figuresSection) dayField(name, label string) field {
 
 // newFiguresSection turns the service's answer for a range into what a page
 // shows. A refused range gives the problems and no figures. Any other error
-// comes back.
-func newFiguresSection(asked analytics.Range, f analytics.Figures, err error) (figuresSection, error) {
+// comes back. The page offers the file at filePath for the same range and tag.
+func newFiguresSection(asked analytics.Range, f analytics.Figures, err error, filePath, tag string) (figuresSection, error) {
 	out := figuresSection{form: form{Values: map[string][]string{"from": {asked.From}, "to": {asked.To}}}}
 	var problems users.FieldErrors
 	switch {
@@ -85,7 +139,12 @@ func newFiguresSection(asked analytics.Range, f analytics.Figures, err error) (f
 		if out.Range != analytics.RangeCustom {
 			out.Values = nil // the days did not count, so they do not stay in the address
 		}
-		view := newFiguresView(f, rangeQuery(out.Range, out.Values))
+		query := rangeQuery(out.Range, out.Values)
+		view := newFiguresView(f, query.Encode())
+		if tag != "" {
+			query.Set("tag", tag)
+		}
+		view.FileURL = filePath + "?" + query.Encode()
 		out.Figures = &view
 	}
 	return out, nil
@@ -93,12 +152,12 @@ func newFiguresSection(asked analytics.Range, f analytics.Figures, err error) (f
 
 // rangeQuery is the part of an address that asks for a range. The days are
 // those of a custom one.
-func rangeQuery(name string, days url.Values) string {
+func rangeQuery(name string, days url.Values) url.Values {
 	query := url.Values{"range": {name}}
 	for day, value := range days {
 		query[day] = value
 	}
-	return query.Encode()
+	return query
 }
 
 // figuresView is what figures.html shows, of one link or of several.
@@ -108,6 +167,7 @@ type figuresView struct {
 	Unit             string // what a row of the chart covers: "Hour" or "Day"
 	Rows             []chartRow
 	Breakdowns       []breakdown
+	FileURL          string // the file for the same range and tag
 }
 
 // chartRow is one hour or day of the chart, and a row of its table.

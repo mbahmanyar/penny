@@ -237,6 +237,81 @@ func (q *Queries) CountClicksOverTime(ctx context.Context, arg CountClicksOverTi
 	return items, nil
 }
 
+const countClicksPerLinkAndDay = `-- name: CountClicksPerLinkAndDay :many
+SELECT width_bucket(c.ts, $1::timestamptz[])::int AS position,
+  l.slug, l.title, l.tags, u.name AS owner_name,
+  count(*) AS clicks, count(DISTINCT c.visitor_hash) AS visitors
+FROM clicks c
+JOIN links l ON l.id = c.link_id
+JOIN users u ON u.id = l.user_id
+WHERE l.deleted_at IS NULL
+  AND ($2::bigint IS NULL OR l.id = $2)
+  AND ($3::bigint IS NULL OR l.user_id = $3)
+  AND ($4::text = '' OR $4 = ANY (l.tags))
+  AND c.ts >= $5 AND c.ts < $6
+  AND NOT c.is_bot
+GROUP BY position, l.id, u.id
+ORDER BY position, l.slug COLLATE "C"
+`
+
+type CountClicksPerLinkAndDayParams struct {
+	Days     []time.Time
+	LinkID   *int64
+	OwnerID  *int64
+	Tag      string
+	StartsAt time.Time
+	EndsAt   time.Time
+}
+
+type CountClicksPerLinkAndDayRow struct {
+	Position  int32
+	Slug      string
+	Title     string
+	Tags      []string
+	OwnerName string
+	Clicks    int64
+	Visitors  int64
+}
+
+// The lines of a file: each link and day with clicks. It covers the same clicks
+// as the four above. days holds the start of each day, in order; the first may
+// begin before starts_at. The position is that in days, from 1. Slugs are
+// sorted by their bytes, which is the same on every database.
+func (q *Queries) CountClicksPerLinkAndDay(ctx context.Context, arg CountClicksPerLinkAndDayParams) ([]CountClicksPerLinkAndDayRow, error) {
+	rows, err := q.db.Query(ctx, countClicksPerLinkAndDay,
+		arg.Days,
+		arg.LinkID,
+		arg.OwnerID,
+		arg.Tag,
+		arg.StartsAt,
+		arg.EndsAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountClicksPerLinkAndDayRow
+	for rows.Next() {
+		var i CountClicksPerLinkAndDayRow
+		if err := rows.Scan(
+			&i.Position,
+			&i.Slug,
+			&i.Title,
+			&i.Tags,
+			&i.OwnerName,
+			&i.Clicks,
+			&i.Visitors,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countVisitors = `-- name: CountVisitors :one
 SELECT count(DISTINCT c.visitor_hash)
 FROM clicks c
