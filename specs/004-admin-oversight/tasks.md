@@ -99,12 +99,12 @@ reason, find no Enable, and get 403 when posting it. As another admin, enable it
 
 ### Tests
 
-- [ ] T020 [P] [US3] In `internal/links/holds_test.go`, add: after moving a held link to an admin (`UPDATE links SET user_id`, as removal does), that admin's `MayChange` is true and `Edit`, `Enable` and `Delete` succeed; after deleting the admin in `held_by`, the link stays held, `HeldBy` is empty, and the owner still gets `ErrHeld`
-- [ ] T021 [P] [US3] In `internal/users/access_test.go`, extend `TestLinksOutliveTheirOwner` so one link is held, and check that removal keeps `held_at`, `held_by` and `held_reason` unchanged on the moved row. In `internal/web/holds_test.go`, check that the owner's page says "An admin switched this link off on" when the holder was removed
+- [X] T020 [P] [US3] In `internal/links/holds_test.go`, add: after moving a held link to an admin (`UPDATE links SET user_id`, as removal does), that admin's `MayChange` is true and `Edit`, `Enable` and `Delete` succeed; after deleting the admin in `held_by`, the link stays held, `HeldBy` is empty, and the owner still gets `ErrHeld`
+- [X] T021 [P] [US3] In `internal/users/access_test.go`, extend `TestLinksOutliveTheirOwner` so one link is held, and check that removal keeps `held_at`, `held_by` and `held_reason` unchanged on the moved row. In `internal/web/holds_test.go`, check that the owner's page says "An admin switched this link off on" when the holder was removed
 
 ### Implementation
 
-- [ ] T022 [US3] Make T020 and T021 pass; no code is expected beyond fixes (research.md R7)
+- [X] T022 [US3] Make T020 and T021 pass; no code is expected beyond fixes (research.md R7)
 
 **Checkpoint**: all stories pass.
 
@@ -112,7 +112,7 @@ reason, find no Enable, and get 403 when posting it. As another admin, enable it
 
 ## Phase 6: Final checks
 
-- [ ] T023 [P] Update `README.md`: "Everyone's links" (admins see and switch off any link; only the owner edits or deletes it) and "Stop a link" (an admin's stop holds the link until an admin switches it on, with an optional reason the owner sees)
+- [X] T023 [P] Update `README.md`: "Everyone's links" (admins see and switch off any link; only the owner edits or deletes it) and "Stop a link" (an admin's stop holds the link until an admin switches it on, with an optional reason the owner sees)
 - [ ] T024 Have the `browser-check` subagent check the admin's view of someone else's link page, the owner's link page and list for a held link, and the refusal page, in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors. Fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (FR-012)
 - [ ] T025 Follow every step of `specs/004-admin-oversight/quickstart.md`, from a fresh clone and on a copy of a 003 database, including finding and disabling one link among 1,000 in under 30 seconds (SC-002) and the search for reasons in the logs and audit log
 - [ ] T026 Compare the result with FR-001 to FR-016 and SC-001 to SC-005 in `specs/004-admin-oversight/spec.md`, and fix any gap

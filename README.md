@@ -3,7 +3,7 @@
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
 Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
-overview for admins, QR codes for print, links that expire, and links with a password. Click statistics come next. See
+overview for admins who can stop any link, QR codes for print, links that expire, and links with a password. Click statistics come next. See
 [docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
@@ -45,7 +45,8 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 - **Create a link**: enter where it should lead, and optionally choose the short address. It cannot be changed later, but the
   destination can.
 - **Stop a link**: disabling can be undone. Deleting cannot, and nobody can ever use that short address again, so that an old printed
-  link never leads to someone else's page.
+  link never leads to someone else's page. When an admin disables someone else's link, only an admin can enable it again. The
+  owner sees who disabled it and when, and the reason if the admin typed one, and can still edit or delete it.
 - **Print a link**: open the link and download its QR code: SVG for print shops, or PNG in three sizes. Settle your domain before
   you print. A printed code leads to that domain for good, and Penny warns you while `BASE_URL` is not a public HTTPS address.
 - **End a link on time**: set "Expires at", and optionally a fallback address, such as a page with current offers. From then on,
@@ -56,7 +57,8 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   from one place, Penny stops checking for up to 10 minutes.
 - **Campaigns**: give links the same tag to find them together, and fill in the UTM fields so that your website's analytics can tell
   where visitors came from.
-- **Everyone's links**: admins can choose "All links" or a person on the Links page.
+- **Everyone's links**: admins can choose "All links" or a person on the Links page. They can open any link and disable or enable
+  it, but only its owner edits or deletes it, even when the owner is another admin.
 - **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you if you remove them.
 - **Add someone**: on the Users page, add the person and send them the link that Penny shows. They choose their own password with it.
 - **Forgotten password**: an admin creates a new link on the person's page.
