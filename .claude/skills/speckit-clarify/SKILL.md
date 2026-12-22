@@ -7,6 +7,8 @@ metadata:
   author: "github-spec-kit"
   source: "templates/commands/clarify.md"
 user-invocable: true
+model: opus
+effort: high
 disable-model-invocation: false
 ---
 

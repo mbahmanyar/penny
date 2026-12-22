@@ -7,6 +7,9 @@ metadata:
   author: "github-spec-kit"
   source: "templates/commands/analyze.md"
 user-invocable: true
+context: fork
+agent: spec-reviewer
+background: false
 disable-model-invocation: false
 ---
 

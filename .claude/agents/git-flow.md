@@ -2,6 +2,7 @@
 name: git-flow
 description: Handles every git operation that changes the repository - creating branches, committing, merging, tagging and pushing - following this project's Gitflow rules. Use for all commits and merges. Give it what changed and why, the files to include, and whether the feature is finished.
 model: haiku
+effort: medium
 tools: Bash, Read, Grep, Glob
 ---
 
