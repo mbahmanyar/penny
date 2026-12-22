@@ -203,3 +203,38 @@ func TestStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestMayChangeAndMayEnable(t *testing.T) {
+	owner := users.User{ID: 2, Role: users.RoleUser}
+	adminOwner := users.User{ID: 2, Role: users.RoleAdmin}
+	admin := users.User{ID: 1, Role: users.RoleAdmin}
+	other := users.User{ID: 3, Role: users.RoleUser}
+	off := time.Date(2027, 1, 3, 18, 0, 0, 0, time.UTC)
+	plain := Link{OwnerID: 2, DisabledAt: &off}
+	held := Link{OwnerID: 2, DisabledAt: &off, HeldAt: &off}
+	for _, tc := range []struct {
+		name                    string
+		actor                   users.User
+		link                    Link
+		change, mayEnable, hold bool
+	}{
+		{"owner", owner, plain, true, true, false},
+		{"owner, held", owner, held, true, false, false},
+		{"owner who is admin", adminOwner, plain, true, true, false},
+		{"owner who is admin, held", adminOwner, held, true, true, false},
+		{"admin", admin, plain, false, true, true},
+		{"admin, held", admin, held, false, true, false},
+		{"other user", other, plain, false, true, false}, // Get hides the link from them first
+		{"other user, held", other, held, false, false, false},
+	} {
+		if got := tc.link.MayChange(tc.actor); got != tc.change {
+			t.Errorf("%s: MayChange = %v", tc.name, got)
+		}
+		if got := tc.link.MayEnable(tc.actor); got != tc.mayEnable {
+			t.Errorf("%s: MayEnable = %v", tc.name, got)
+		}
+		if got := tc.link.MayHold(tc.actor); got != tc.hold {
+			t.Errorf("%s: MayHold = %v", tc.name, got)
+		}
+	}
+}

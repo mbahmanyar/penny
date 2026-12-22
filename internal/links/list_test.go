@@ -56,7 +56,7 @@ func TestSearchFilterAndSort(t *testing.T) {
 	create(t, s, ali, Input{Slug: "two", Title: "Apple 100%", Tags: "fruit"})
 	three := create(t, s, ali, Input{Slug: "three", Destination: "https://example.com/Banana_Bread"})
 	create(t, s, ali, Input{Slug: "gone", Title: "banana"})
-	check(t, "disable", s.Disable(t.Context(), ali, three.ID))
+	check(t, "disable", s.Disable(t.Context(), ali, three.ID, ""))
 	if _, err := s.pool.Exec(t.Context(), "UPDATE links SET deleted_at = now() WHERE slug = 'gone'"); err != nil {
 		t.Fatal(err)
 	}

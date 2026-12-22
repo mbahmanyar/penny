@@ -87,19 +87,31 @@
           {{- range .Tags}}<a class="badge off" href="{{$d.TagURL .}}">{{.}}</a> {{end -}}
         </td>
         <td>{{template "link-status" (status .)}}
+          {{- if .Held}} <span class="badge">Off by admin</span>{{end}}
           {{- if .HasPassword}} <span class="badge off">Password</span>{{end}}
           {{- with .ExpiresAt}}<br><span class="muted small">Until {{when .}}</span>{{end}}</td>
         <td><time datetime="{{isoDay .CreatedAt}}">{{day .CreatedAt}}</time></td>
         <td>
           <div class="row-actions">
             <button class="link needs-js" type="button" data-copy="{{short .Slug}}" aria-label="Copy {{.Slug}}">Copy</button>
+            {{- if $d.MayChange .}}
             <a href="/app/links/{{.ID}}/edit" aria-label="Edit {{.Slug}}">Edit</a>
+            {{- end}}
+            {{- if or (not .Disabled) ($d.MayEnable .)}}
             <form method="post" action="/app/links/{{.ID}}/{{if .Disabled}}enable{{else}}disable{{end}}"
               hx-post="/app/links/{{.ID}}/{{if .Disabled}}enable{{else}}disable{{end}}"
               hx-target="#links" hx-select="#links" hx-select-oob="#result:innerHTML" hx-swap="outerHTML">
               <input type="hidden" name="back" value="{{$d.Back}}">
               <button id="toggle-{{.ID}}" class="link" type="submit" aria-label="{{if .Disabled}}Enable{{else}}Disable{{end}} {{.Slug}}">{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
             </form>
+            {{- end}}
+            {{- if and .Disabled ($d.MayHold .)}}
+            <form method="post" action="/app/links/{{.ID}}/disable" hx-post="/app/links/{{.ID}}/disable"
+              hx-target="#links" hx-select="#links" hx-select-oob="#result:innerHTML" hx-swap="outerHTML">
+              <input type="hidden" name="back" value="{{$d.Back}}">
+              <button class="link" type="submit" aria-label="Keep off {{.Slug}}">Keep off</button>
+            </form>
+            {{- end}}
           </div>
         </td>
       </tr>
