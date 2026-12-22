@@ -201,9 +201,11 @@ func (s *Service) Get(ctx context.Context, actor users.User, id int64) (Link, er
 	return link, nil
 }
 
-// Follow is Visit for a visitor who has not unlocked anything.
+// Follow returns the address that Visit gives a visitor who has not unlocked
+// anything.
 func (s *Service) Follow(ctx context.Context, slug string) (string, error) {
-	return s.Visit(ctx, slug, "")
+	arrival, err := s.Visit(ctx, slug, "")
+	return arrival.Address, err
 }
 
 // lookUp runs the first checks of a visit, in this order: users.ErrNotFound for

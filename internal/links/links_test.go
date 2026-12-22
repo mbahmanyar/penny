@@ -175,6 +175,35 @@ func TestFollowUnknown(t *testing.T) {
 	}
 }
 
+func TestVisitsSayWhichLinkToCount(t *testing.T) {
+	s, _, ali, _ := start(t)
+	atFixedTime(s)
+	const fallback = "https://example.com/fallback"
+	create(t, s, ali, Input{Slug: "first"})
+	sale := create(t, s, ali, Input{Slug: "sale", Expires: "2027-01-03T19:00", Fallback: fallback})
+	for _, tc := range []struct {
+		what string
+		now  time.Time
+		want Arrival
+	}{
+		{"before the expiry", fixedNow, Arrival{Address: page, LinkID: sale.ID}},
+		{"after the expiry", fixedNow.Add(24 * time.Hour), Arrival{Address: fallback}},
+	} {
+		s.now = func() time.Time { return tc.now }
+		for _, slug := range []string{"sale", "SALE"} {
+			if got, err := s.Visit(t.Context(), slug, ""); err != nil || got != tc.want {
+				t.Errorf("%s: a visit to %s gives %+v, %v; want %+v", tc.what, slug, got, err, tc.want)
+			}
+			if got, _, err := s.Unlock(t.Context(), slug, "", visitorHere); err != nil || got != tc.want {
+				t.Errorf("%s: unlocking %s gives %+v, %v; want %+v", tc.what, slug, got, err, tc.want)
+			}
+		}
+	}
+	if got, err := s.Visit(t.Context(), "unknown", ""); got != (Arrival{}) || !errors.Is(err, users.ErrNotFound) {
+		t.Errorf("an unknown link: %+v, %v", got, err)
+	}
+}
+
 func TestCreateForARemovedOwner(t *testing.T) {
 	s, _, _, _ := start(t)
 	if _, err := s.Create(t.Context(), users.User{ID: 99}, Input{Destination: page}); !errors.Is(err, users.ErrNotFound) {

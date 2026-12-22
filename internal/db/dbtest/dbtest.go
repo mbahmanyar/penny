@@ -42,7 +42,7 @@ func Pool(t *testing.T) *pgxpool.Pool {
 		t.Fatal("call dbtest.Main from TestMain")
 	}
 	_, err := shared.Exec(t.Context(),
-		"TRUNCATE users, sessions, password_tokens, audit_log, links RESTART IDENTITY")
+		"TRUNCATE users, sessions, password_tokens, audit_log, links, clicks RESTART IDENTITY")
 	if err != nil {
 		t.Fatal(err)
 	}

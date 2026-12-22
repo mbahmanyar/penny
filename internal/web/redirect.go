@@ -25,9 +25,9 @@ func (s *Server) followLink(c *gin.Context) {
 	if cookie, err := c.Request.Cookie(s.unlockCookieName(c.Param("slug"))); err == nil {
 		proof = cookie.Value
 	}
-	address, err := s.links.Visit(ctx, c.Param("slug"), proof)
+	arrival, err := s.links.Visit(ctx, c.Param("slug"), proof)
 	if err == nil {
-		s.sendAway(c, http.StatusFound, address)
+		s.sendAway(c, http.StatusFound, arrival.Address)
 		return
 	}
 	s.visitFailed(c, err)
@@ -43,14 +43,14 @@ func (s *Server) unlockLink(c *gin.Context) {
 	// PostFormValue ignores the query, so a malformed one cannot stop the link.
 	password := c.Request.PostFormValue("password")
 	from, _ := s.visitorAddress(c)
-	address, proof, err := s.links.Unlock(ctx, c.Param("slug"), password, from)
+	arrival, proof, err := s.links.Unlock(ctx, c.Param("slug"), password, from)
 	var limit attempts.TooManyAttempts
 	switch {
 	case err == nil:
 		if proof.Value != "" {
 			s.setUnlockCookie(c, c.Param("slug"), proof)
 		}
-		s.sendAway(c, http.StatusSeeOther, address)
+		s.sendAway(c, http.StatusSeeOther, arrival.Address)
 	case errors.As(err, &limit):
 		s.passwordPage(c, http.StatusTooManyRequests, form{Notice: tooMany(c, limit)})
 	case errors.Is(err, links.ErrWrongPassword):

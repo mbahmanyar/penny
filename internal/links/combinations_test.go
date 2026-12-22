@@ -10,7 +10,8 @@ import (
 )
 
 // TestEveryCombination checks the order of FR-019 for every combination of
-// the states a link can be in, for a visit and for a right password.
+// the states a link can be in, for a visit and for a right password. Only a
+// visit that reaches the destination says which link to count.
 func TestEveryCombination(t *testing.T) {
 	s, _, ali, _ := start(t)
 	atFixedTime(s)
@@ -65,8 +66,15 @@ func TestEveryCombination(t *testing.T) {
 								proof = newProof(hash, slug, fixedNow).Value
 							}
 
-							if got, err := s.Visit(t.Context(), slug, proof); got != visit || !errors.Is(err, visitErr) {
-								t.Errorf("%s: visit gives %q, %v; want %q, %v", name, got, err, visit, visitErr)
+							arrival := func(address string) Arrival {
+								if address == destination {
+									return Arrival{Address: address, LinkID: link.ID}
+								}
+								return Arrival{Address: address}
+							}
+
+							if got, err := s.Visit(t.Context(), slug, proof); got != arrival(visit) || !errors.Is(err, visitErr) {
+								t.Errorf("%s: visit gives %+v, %v; want %+v, %v", name, got, err, arrival(visit), visitErr)
 							}
 							if !withProof {
 								if got, err := s.Follow(t.Context(), slug); got != visit || !errors.Is(err, visitErr) {
@@ -74,9 +82,9 @@ func TestEveryCombination(t *testing.T) {
 								}
 							}
 							got, p, err := s.Unlock(t.Context(), slug, "open sesame", visitorHere)
-							if got != want || !errors.Is(err, wantErr) || (p.Value != "") != opens {
-								t.Errorf("%s: the right password gives %q, %v, proof %t; want %q, %v, %t",
-									name, got, err, p.Value != "", want, wantErr, opens)
+							if got != arrival(want) || !errors.Is(err, wantErr) || (p.Value != "") != opens {
+								t.Errorf("%s: the right password gives %+v, %v, proof %t; want %+v, %v, %t",
+									name, got, err, p.Value != "", arrival(want), wantErr, opens)
 							}
 						}
 					}
@@ -106,8 +114,8 @@ func TestChangesWhileThePasswordPageIsOpen(t *testing.T) {
 		if _, err := s.pool.Exec(t.Context(), tc.change, tc.slug); err != nil {
 			t.Fatal(err)
 		}
-		if got, p, err := s.Unlock(t.Context(), tc.slug, "open sesame", visitorHere); got != tc.want || !errors.Is(err, tc.wantErr) || p.Value != "" {
-			t.Errorf("%s: the right password gives %q, %v, proof %q", tc.slug, got, err, p.Value)
+		if got, p, err := s.Unlock(t.Context(), tc.slug, "open sesame", visitorHere); got != (Arrival{Address: tc.want}) || !errors.Is(err, tc.wantErr) || p.Value != "" {
+			t.Errorf("%s: the right password gives %+v, %v, proof %q", tc.slug, got, err, p.Value)
 		}
 	}
 }
@@ -122,10 +130,10 @@ func TestUnlocksOutliveAChangeOfOwner(t *testing.T) {
 	if _, err := s.pool.Exec(t.Context(), "UPDATE links SET user_id = $1 WHERE id = $2", admin.ID, link.ID); err != nil {
 		t.Fatal(err)
 	}
-	if to, err := s.Visit(t.Context(), "sale", proof.Value); err != nil || to != page {
-		t.Errorf("the proof: %q, %v", to, err)
+	if to, err := s.Visit(t.Context(), "sale", proof.Value); err != nil || to != (Arrival{Address: page, LinkID: link.ID}) {
+		t.Errorf("the proof: %+v, %v", to, err)
 	}
-	if to, _, err := s.Unlock(t.Context(), "sale", "open sesame", visitorElsewhere); err != nil || to != page {
-		t.Errorf("the password: %q, %v", to, err)
+	if to, _, err := s.Unlock(t.Context(), "sale", "open sesame", visitorElsewhere); err != nil || to != (Arrival{Address: page, LinkID: link.ID}) {
+		t.Errorf("the password: %+v, %v", to, err)
 	}
 }

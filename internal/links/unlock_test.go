@@ -55,19 +55,19 @@ func TestProofs(t *testing.T) {
 func TestUnlock(t *testing.T) {
 	s, _, ali, _ := start(t)
 	atFixedTime(s)
-	create(t, s, ali, Input{Slug: "sale", Password: "open sesame", UTM: utm("news")})
+	sale := create(t, s, ali, Input{Slug: "sale", Password: "open sesame", UTM: utm("news")})
 	create(t, s, ali, Input{Slug: "other", Password: "open sesame"})
-	create(t, s, ali, Input{Slug: "open"})
+	open := create(t, s, ali, Input{Slug: "open"})
 
 	if _, err := s.Visit(t.Context(), "sale", ""); !errors.Is(err, ErrLocked) {
 		t.Errorf("without a proof: %v", err)
 	}
 	to, proof, err := s.Unlock(t.Context(), "SALE", "open sesame", visitorHere)
-	if err != nil || to != page+"?utm_source=news" || proof.Value == "" {
-		t.Fatalf("right password: %q, %+v, %v", to, proof, err)
+	if err != nil || to != (Arrival{Address: page + "?utm_source=news", LinkID: sale.ID}) || proof.Value == "" {
+		t.Fatalf("right password: %+v, %+v, %v", to, proof, err)
 	}
-	if to, err := s.Visit(t.Context(), "Sale", proof.Value); err != nil || to != page+"?utm_source=news" {
-		t.Errorf("with the proof: %q, %v", to, err)
+	if to, err := s.Visit(t.Context(), "Sale", proof.Value); err != nil || to != (Arrival{Address: page + "?utm_source=news", LinkID: sale.ID}) {
+		t.Errorf("with the proof: %+v, %v", to, err)
 	}
 	if _, err := s.Visit(t.Context(), "other", proof.Value); !errors.Is(err, ErrLocked) {
 		t.Errorf("the proof opened another link: %v", err)
@@ -86,8 +86,8 @@ func TestUnlock(t *testing.T) {
 	if _, _, err := s.Unlock(t.Context(), "sale", "", visitorHere); !errors.Is(err, ErrEmptyPassword) {
 		t.Errorf("empty: %v", err)
 	}
-	if to, proof, err := s.Unlock(t.Context(), "open", "anything", visitorHere); err != nil || to != page || proof.Value != "" {
-		t.Errorf("a link without a password: %q, %+v, %v", to, proof, err)
+	if to, proof, err := s.Unlock(t.Context(), "open", "anything", visitorHere); err != nil || to != (Arrival{Address: page, LinkID: open.ID}) || proof.Value != "" {
+		t.Errorf("a link without a password: %+v, %+v, %v", to, proof, err)
 	}
 	if _, _, err := s.Unlock(t.Context(), "unknown", "open sesame", visitorHere); !errors.Is(err, users.ErrNotFound) {
 		t.Errorf("unknown: %v", err)
@@ -106,8 +106,8 @@ func TestChangedPasswordEndsUnlocks(t *testing.T) {
 	_, proof, err = s.Unlock(t.Context(), "sale", "open sesame", visitorHere)
 	check(t, "unlock again", err)
 	check(t, "remove", s.Edit(t.Context(), ali, link.ID, Input{Destination: page, RemovePassword: true}))
-	if to, err := s.Visit(t.Context(), "sale", ""); err != nil || to != page {
-		t.Errorf("after removing it: %q, %v", to, err)
+	if to, err := s.Visit(t.Context(), "sale", ""); err != nil || to.Address != page {
+		t.Errorf("after removing it: %+v, %v", to, err)
 	}
 	check(t, "set again", s.Edit(t.Context(), ali, link.ID, Input{Destination: page, Password: "open sesame"}))
 	if _, err := s.Visit(t.Context(), "sale", proof.Value); !errors.Is(err, ErrLocked) {
