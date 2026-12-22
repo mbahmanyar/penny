@@ -19,7 +19,8 @@ The refusal page uses the dashboard layout, has a heading and one sentence, and 
 - Held: "{admin} switched this link off on {time}. Ask an admin to switch it on." With no name if the admin was removed:
   "An admin switched this link off on {time}. …"
 
-A refused `POST` from the list's htmx form gets the same 403 page; htmx shows it in place of the result area.
+A refused `POST` from the list's htmx form gets the same 403 page with `HX-Redirect` to the link page, because htmx does not
+show error responses. The link page then says who switched the link off. Without JavaScript, the refusal page itself is shown.
 
 ## Link page `GET /app/links/:id`
 

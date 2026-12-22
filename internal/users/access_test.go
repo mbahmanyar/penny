@@ -157,8 +157,13 @@ func TestLinksOutliveTheirOwner(t *testing.T) {
 		password_hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$a2V5'`); err != nil {
 		t.Fatal(err)
 	}
+	// The disabled link is held by the admin who removes the owner.
+	if _, err := s.pool.Exec(t.Context(), `UPDATE links SET held_at = disabled_at, held_by = $1, held_reason = 'Old offer'
+		WHERE slug = 'disabled'`, admin.ID); err != nil {
+		t.Fatal(err)
+	}
 	const everything = `SELECT string_agg(concat_ws('|', id, slug, destination, title, tags, utm, disabled_at, created_at, deleted_at,
-		expires_at, fallback_url, password_hash), ' ' ORDER BY id) FROM links`
+		expires_at, fallback_url, password_hash, held_at, held_by, held_reason), ' ' ORDER BY id) FROM links`
 	read := func() (all string) {
 		t.Helper()
 		if err := s.pool.QueryRow(t.Context(), everything).Scan(&all); err != nil {

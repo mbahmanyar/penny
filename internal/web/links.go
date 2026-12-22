@@ -356,6 +356,9 @@ func (s *Server) linkRefused(c *gin.Context, link links.Link, err error) {
 		return
 	}
 	c.Abort()
+	if c.GetHeader("HX-Request") != "" { // htmx shows no error pages; the link page says why
+		c.Header("HX-Redirect", linkPath(link.ID))
+	}
 	s.render(c, http.StatusForbidden, "link_refused.html",
 		view{Title: "You cannot do this", Narrow: true, Data: refusal{Text: text, Back: linkPath(link.ID)}})
 }

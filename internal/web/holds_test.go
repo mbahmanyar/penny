@@ -69,3 +69,40 @@ func TestAdminHoldsALink(t *testing.T) {
 		t.Error("the reason is in the audit log")
 	}
 }
+
+func TestHoldOutlivesItsAdmin(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	other := s.addUser(admin, "other@example.com", "admin")
+	path := s.addLink(member, url.Values{"slug": {"theirs"}})
+	wantRedirect(t, "hold", s.post(path+"/disable", url.Values{"back": {path}, "reason": {"Old offer"}}, other), path+"?done=disabled")
+	wantOnPage(t, "held", body(t, s.get(path, member)), "Someone switched this link off on ")
+
+	wantRedirect(t, "remove the admin", s.post("/app/users/3/remove", nil, admin), "/app/users?done=removed")
+	page := body(t, s.get(path, member))
+	wantOnPage(t, "holder removed", page, "An admin switched this link off on ", "Old offer")
+	wantNotOnPage(t, "holder removed", page, path+"/enable")
+	res := s.post(path+"/enable", url.Values{"back": {path}}, member)
+	wantStatus(t, "enable by the owner", res, 403)
+	wantOnPage(t, "enable by the owner", body(t, res), "An admin switched this link off on ")
+	wantStatus(t, "still off", s.get("/theirs"), http.StatusGone)
+}
+
+// A list loaded before the hold still offers Enable to the owner. htmx does not
+// show error pages, so the refusal sends the browser to the link page instead.
+func TestHtmxEnableOfAHeldLink(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	path := s.addLink(member, url.Values{"slug": {"theirs"}})
+	wantRedirect(t, "hold", s.post(path+"/disable", url.Values{"back": {"/app"}}, admin), "/app?done=disabled")
+
+	r := s.postRequest(path+"/enable", url.Values{"back": {"/app"}})
+	r.AddCookie(member)
+	r.Header.Set("HX-Request", "true")
+	res := s.do(r)
+	wantStatus(t, "htmx", res, 403)
+	if got := res.Header.Get("HX-Redirect"); got != path {
+		t.Errorf("HX-Redirect = %q", got)
+	}
+	wantStatus(t, "still off", s.get("/theirs"), http.StatusGone)
+}

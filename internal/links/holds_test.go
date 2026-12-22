@@ -162,3 +162,36 @@ func TestHeldAndExpiredListsAsDisabled(t *testing.T) {
 		t.Errorf("list: %+v, %v", page.Links, err)
 	}
 }
+
+func TestHeldLinksAfterRemovals(t *testing.T) {
+	s, admin, ali, sara := start(t)
+	bita := addAdmin(t, s)
+	link := create(t, s, ali, Input{Slug: "alis"})
+	check(t, "hold", s.Disable(t.Context(), bita, link.ID, "Old offer"))
+
+	// Removing Ali moves the link, hold included, to the admin who removes them.
+	if _, err := s.pool.Exec(t.Context(), "UPDATE links SET user_id = $1 WHERE user_id = $2", admin.ID, ali.ID); err != nil {
+		t.Fatal(err)
+	}
+	moved := get(t, s, admin, link.ID)
+	if !moved.MayChange(admin) || !moved.Held() || moved.HeldBy != "Bita" {
+		t.Fatalf("moved link: %+v", moved)
+	}
+	check(t, "edit", s.Edit(t.Context(), admin, link.ID, Input{Destination: "https://example.com/new"}))
+	check(t, "enable", s.Enable(t.Context(), admin, link.ID))
+	check(t, "delete", s.Delete(t.Context(), admin, link.ID))
+
+	// Removing the admin who held a link keeps the hold, without a name.
+	other := create(t, s, sara, Input{Slug: "saras"})
+	check(t, "hold", s.Disable(t.Context(), bita, other.ID, "Old offer"))
+	if _, err := s.pool.Exec(t.Context(), "DELETE FROM users WHERE id = $1", bita.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := get(t, s, sara, other.ID)
+	if !got.Held() || got.HeldBy != "" || got.HeldReason != "Old offer" {
+		t.Errorf("after removing the holder: %+v", got)
+	}
+	if err := s.Enable(t.Context(), sara, other.ID); !errors.Is(err, ErrHeld) {
+		t.Errorf("the owner got around a hold whose admin was removed: %v", err)
+	}
+}
