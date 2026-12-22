@@ -27,6 +27,8 @@ show error responses. The link page then says who switched the link off. Without
 - **Admin, someone else's link**: no Edit and no Delete. The short address card says "Only {owner} can change this link."
   The Disable form gains an optional text field:
   - `reason`, label "Reason (optional)", `maxlength="200"`, hint "Shown to {owner}."
+- **Admin, someone else's link that its owner switched off**: the same form, with the button "Keep off", which holds the link,
+  and "Enable" beside it.
 - **Held link, seen by anyone who may see it**: a notice "{admin} switched this link off on {time}." followed by the reason
   on its own line, if any. Times are in the instance time zone, as in 003.
 - **Held link, owner who is not an admin**: no Enable button. Edit and Delete as before.
@@ -41,7 +43,8 @@ show error responses. The link page then says who switched the link off. Without
 
 - A held link shows the badge "Off by admin" next to its status.
 - Row actions: Edit only where the signed-in person owns the link; Enable not shown on a held link to an owner who is not an
-  admin. Admins keep Disable and Enable on every row.
+  admin. Admins keep Disable and Enable on every row. On someone else's link that its owner switched off, admins also get
+  "Keep off", which holds it without a reason.
 
 ## Unchanged
 

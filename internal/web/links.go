@@ -41,6 +41,10 @@ func (d linkListData) MayChange(l links.Link) bool { return l.MayChange(d.Actor)
 // MayEnable reports whether a switched-off row offers Enable.
 func (d linkListData) MayEnable(l links.Link) bool { return l.MayEnable(d.Actor) }
 
+// MayHold reports whether a row's Disable holds the link, and so whether a
+// switched-off row also offers to keep it off.
+func (d linkListData) MayHold(l links.Link) bool { return l.MayHold(d.Actor) }
+
 // Filtered reports whether something narrows the list down.
 func (d linkListData) Filtered() bool {
 	return d.Filter.Search != "" || d.Filter.Tag != "" || d.Filter.Status != ""
@@ -382,7 +386,7 @@ type linkPageData struct {
 	Link      links.Link
 	Own       bool
 	MayEnable bool
-	AskReason bool   // an admin on someone else's link, which a disable holds
+	AskReason bool   // a disable would hold the link: ask why
 	Held      string // who held the link and when, or ""
 	Address   string // where visitors arrive
 	QRText    string // what the QR code contains
@@ -415,7 +419,7 @@ func (s *Server) renderLinkPage(c *gin.Context, status int, link links.Link, f f
 	actor, _ := currentUser(c)
 	data := linkPageData{
 		form: f, Link: link, Own: link.MayChange(actor), MayEnable: link.MayEnable(actor),
-		AskReason: !link.MayChange(actor), Address: destination.Final(link.Destination, link.UTM),
+		AskReason: link.MayHold(actor), Address: destination.Final(link.Destination, link.UTM),
 		QRText: qrcode.Content(s.baseURL, link.Slug), Warning: qrcode.PrintWarning(s.baseURL), Sizes: qrcode.Sizes,
 		Done: linkDone[c.Query("done")],
 	}

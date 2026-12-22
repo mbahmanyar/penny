@@ -106,3 +106,31 @@ func TestHtmxEnableOfAHeldLink(t *testing.T) {
 	}
 	wantStatus(t, "still off", s.get("/theirs"), http.StatusGone)
 }
+
+// An admin can hold a link that its owner switched off, from the page and the list.
+func TestAdminKeepsOffALinkTheOwnerSwitchedOff(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	path := s.addLink(member, url.Values{"slug": {"theirs"}})
+	other := s.addLink(member, url.Values{"slug": {"other"}})
+	for _, p := range []string{path, other} {
+		wantRedirect(t, "owner off", s.post(p+"/disable", url.Values{"back": {p}}, member), p+"?done=disabled")
+	}
+
+	page := body(t, s.get(path, admin))
+	wantOnPage(t, "admin, owner's stop", page, path+"/enable", path+"/disable", "Keep off", `name="reason"`)
+	page = body(t, s.get("/app?owner=all", admin))
+	wantOnPage(t, "admin's list", page, "/app/links/1/enable", "/app/links/1/disable", `aria-label="Keep off theirs"`)
+	wantNotOnPage(t, "owner's list", body(t, s.get("/app", member)), "Keep off")
+	wantNotOnPage(t, "owner's page", body(t, s.get(path, member)), "Keep off")
+
+	wantRedirect(t, "keep off from the page", s.post(path+"/disable", url.Values{"back": {path}, "reason": {"Wrong page"}}, admin),
+		path+"?done=disabled")
+	wantRedirect(t, "keep off from the list", s.post(other+"/disable", url.Values{"back": {"/app?owner=all"}}, admin),
+		"/app?done=disabled&owner=all")
+	for _, p := range []string{path, other} {
+		wantStatus(t, "owner enables "+p, s.post(p+"/enable", url.Values{"back": {p}}, member), 403)
+		wantNotOnPage(t, "held "+p, body(t, s.get(p, admin)), "Keep off", `name="reason"`)
+	}
+	wantOnPage(t, "reason", body(t, s.get(path, member)), "Wrong page")
+}

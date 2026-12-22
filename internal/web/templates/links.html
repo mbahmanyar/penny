@@ -105,6 +105,13 @@
               <button id="toggle-{{.ID}}" class="link" type="submit" aria-label="{{if .Disabled}}Enable{{else}}Disable{{end}} {{.Slug}}">{{if .Disabled}}Enable{{else}}Disable{{end}}</button>
             </form>
             {{- end}}
+            {{- if and .Disabled ($d.MayHold .)}}
+            <form method="post" action="/app/links/{{.ID}}/disable" hx-post="/app/links/{{.ID}}/disable"
+              hx-target="#links" hx-select="#links" hx-select-oob="#result:innerHTML" hx-swap="outerHTML">
+              <input type="hidden" name="back" value="{{$d.Back}}">
+              <button class="link" type="submit" aria-label="Keep off {{.Slug}}">Keep off</button>
+            </form>
+            {{- end}}
           </div>
         </td>
       </tr>

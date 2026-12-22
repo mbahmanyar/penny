@@ -68,16 +68,20 @@
   <h2>Stop this link</h2>
   <p>
     {{- if and $l.Disabled (not $d.MayEnable)}}Visitors see that this link is no longer available. Only an admin can enable it again. You can still edit or delete it.
+    {{- else if and $l.Disabled $d.AskReason}}Visitors see that this link is no longer available. You can enable it, or keep it off so that only an admin can enable it.
     {{- else if $l.Disabled}}Visitors see that this link is no longer available. You can enable it again at any time.
     {{- else if $d.AskReason}}Disabling can be undone. Until an admin enables it again, {{$l.OwnerName}} cannot switch it on.
     {{- else}}Disabling can be undone. Deleting cannot, and the short address can never be used again.{{end -}}
   </p>
-  {{- if and $d.AskReason (not $l.Disabled)}}
+  {{- if $d.AskReason}}
   <form method="post" action="{{$path}}/disable">
     <input type="hidden" name="back" value="{{$path}}">
     {{- template "field" $d.ReasonField}}
     <div class="actions">
-      <button class="button plain" type="submit">Disable</button>
+      <button class="button plain" type="submit">{{if $l.Disabled}}Keep off{{else}}Disable{{end}}</button>
+      {{- if $l.Disabled}}
+      <button class="button plain" type="submit" formaction="{{$path}}/enable">Enable</button>
+      {{- end}}
     </div>
   </form>
   {{- else}}

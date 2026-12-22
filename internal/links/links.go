@@ -68,6 +68,13 @@ func (l Link) MayChange(actor users.User) bool { return l.OwnerID == actor.ID }
 // they may see it: a held link only an admin may.
 func (l Link) MayEnable(actor users.User) bool { return l.HeldAt == nil || actor.IsAdmin() }
 
+// MayHold reports whether switching the link off holds it: this person is an
+// admin, someone else owns it, and it is not held yet. Such an admin may also
+// hold a link that its owner already switched off.
+func (l Link) MayHold(actor users.User) bool {
+	return actor.IsAdmin() && l.OwnerID != actor.ID && l.HeldAt == nil
+}
+
 // Held reports whether an admin holds the link off.
 func (l Link) Held() bool { return l.HeldAt != nil }
 
