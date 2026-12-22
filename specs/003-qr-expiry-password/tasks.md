@@ -157,8 +157,8 @@ FR-019. Then remove a user who owns such links and repeat.
 
 - [X] T041 Extend `internal/web/routes_test.go` to every method: the first part of every route is reserved, and on another host every route is a 404 except GET, HEAD and POST `/{slug}`, `/`, `/static` and `/healthz`
 - [X] T042 [P] Update `README.md` (what Penny can do now; everyday use of QR codes, expiry, passwords and `TIMEZONE`; settle the domain before printing) and `docs/deployment.md` (`TIMEZONE`; a printed code depends on the domain for good)
-- [ ] T043 Have the `browser-check` subagent check the link page, the changed form, the list and the password page in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors, including arriving at the destination after the right password without a content policy error. Fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (FR-027, SC-010)
-- [ ] T044 Follow every step of `specs/003-qr-expiry-password/quickstart.md`, from a fresh clone and on a copy of a 002 database, including scanning with a phone, the speed check while passwords are tried and the search for leaks (SC-001 to SC-009)
+- [X] T043 Have the `browser-check` subagent check the link page, the changed form, the list and the password page in light and dark at 360 pixels, by keyboard, with an automated accessibility check and no console errors, including arriving at the destination after the right password without a content policy error. Fix what it finds in `internal/web/static/app.css` and `internal/web/templates/` (FR-027, SC-010)
+- [X] T044 Follow every step of `specs/003-qr-expiry-password/quickstart.md`, from a fresh clone and on a copy of a 002 database, including scanning with a phone, the speed check while passwords are tried and the search for leaks (SC-001 to SC-009)
 - [X] T045 Compare the result with FR-001 to FR-028 in `specs/003-qr-expiry-password/spec.md` and fix any gap
 - [X] T046 Run all checks under "Before merging" in `README.md` and see them pass
 
