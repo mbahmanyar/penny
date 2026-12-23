@@ -43,10 +43,12 @@ var wrongAsks = []ask{{query: "?nope=1"}, {query: "?a=%zz"}, {body: `{"nope": 1}
 //
 // The checks cover the list and the addresses of one link. A new kind of route,
 // such as a file of all links, needs its own check of whose links it reaches.
+//
+// Only the description needs no key. It is the same for everyone.
 func TestAPIRoutesAreAllChecked(t *testing.T) {
 	var registered, checked []string
 	for _, r := range newSite(t, testBase).engine.Routes() {
-		if strings.HasPrefix(r.Path, "/api/") {
+		if strings.HasPrefix(r.Path, "/api/") && r.Method+" "+r.Path != "GET /api/openapi.yaml" {
 			registered = append(registered, r.Method+" "+r.Path)
 		}
 	}

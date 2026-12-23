@@ -3,8 +3,8 @@
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
 Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
-overview for admins who can stop any link, QR codes for print, links that expire, links with a password, and click statistics. See
-[docs/prd.md](docs/prd.md) for what is planned.
+overview for admins who can stop any link, QR codes for print, links that expire, links with a password, click statistics, and an
+API for your own programs. See [docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
 
@@ -95,6 +95,48 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   address, title, tags, owner, clicks and unique visitors. It is UTF-8 text, separated by commas; if your spreadsheet shows one
   column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run. A
   very large file must finish within 30 seconds; if it does not, choose a shorter range or one tag.
+
+## API
+
+Your own programs can create, find, change and delete links, and read their figures and QR codes.
+
+1. Open "Settings", choose "Create API key", enter a name, choose "Read and write", and create the key.
+2. Copy the key. Penny shows it only once. Treat it like a password.
+3. Put in the address of your Penny:
+
+   ```sh
+   PENNY=http://localhost:8080
+   read -r KEY
+   ```
+
+   Then paste the key and press Enter, so that it does not end up in your shell's history.
+
+4. Create a first link:
+
+   ```sh
+   curl "$PENNY/api/v1/links" -H "Authorization: Bearer $KEY" -d '{"destination": "https://www.example.com/"}'
+   ```
+
+   The answer is the new link. Its `short_url` is the short address, and its `id` is what the other requests need.
+
+5. List your links, the newest first:
+
+   ```sh
+   curl "$PENNY/api/v1/links" -H "Authorization: Bearer $KEY"
+   ```
+
+- **Everything else** is in the OpenAPI description at `/api/openapi.yaml`, which opens without a key. Many API tools can load it.
+  It names the server `https://links.example.com`: replace that with the address of your Penny.
+- **What a key reaches**: only the links of the person who created it, even if that person is an admin. A key can be limited to
+  reading and can have a last day.
+- **A user for each app**: add a user of its own for each app that you connect, and create the key as that user. Then each app
+  reaches only its own links, and you can stop it without affecting anyone else.
+- **Passwords and keys**: keys keep working after a password change and after "Log out everywhere". To stop a key, revoke it in the
+  settings. Deactivating or removing a user stops their keys too.
+- **Limit**: each key may make 120 requests in a minute. Beyond that, Penny answers with status 429, and the `Retry-After` header
+  says how many seconds to wait. To choose another number, set `API_RATE_LIMIT` in `.env` and run
+  `docker compose up -d` again. `docker compose restart` would keep the old number.
+- **Behind a CDN**: see [docs/deployment.md](docs/deployment.md#cdn-settings-to-check) for the settings that the API needs.
 
 ## Development
 

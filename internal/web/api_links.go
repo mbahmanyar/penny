@@ -41,6 +41,12 @@ type heldAnswer struct {
 	Reason string    `json:"reason"`
 }
 
+// pageAnswer is one page of the list. NextCursor is nil on the last one.
+type pageAnswer struct {
+	Links      []linkAnswer `json:"links"`
+	NextCursor *string      `json:"next_cursor"`
+}
+
 func (s *Server) linkAnswer(link links.Link) linkAnswer {
 	answer := linkAnswer{
 		ID: link.ID, ShortURL: s.shortAddress(link.Slug), Slug: link.Slug, Destination: link.Destination, Title: link.Title,
@@ -115,10 +121,7 @@ func (s *Server) apiListLinks(c *gin.Context) {
 		s.apiRefused(c, err)
 		return
 	}
-	answer := struct {
-		Links      []linkAnswer `json:"links"`
-		NextCursor *string      `json:"next_cursor"`
-	}{Links: make([]linkAnswer, len(list))}
+	answer := pageAnswer{Links: make([]linkAnswer, len(list))}
 	for i, link := range list {
 		answer.Links[i] = s.linkAnswer(link)
 	}

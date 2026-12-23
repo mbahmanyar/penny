@@ -94,7 +94,7 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 		BaseURL: cfg.BaseURL, Users: service, Links: linkService, Recorder: recorder,
 		Analytics:    analytics.NewService(pool, linkService, cfg.TimeZone),
 		RootRedirect: cfg.RootRedirect, TimeZone: cfg.TimeZone, Ping: pool.Ping, Log: logger,
-		Proxy: cfg.Proxy, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
+		Proxy: cfg.Proxy, APIRateLimit: cfg.APIRateLimit, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
 	})
 	if err != nil {
 		return err

@@ -1,13 +1,16 @@
 package web
 
 import (
+	_ "embed"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/attempts"
 	"penny/internal/links"
 	"penny/internal/users"
 )
@@ -16,6 +19,15 @@ import (
 // its answers are for programs, so the shared middleware and error pages ask
 // this. No page has such an address.
 func isAPI(c *gin.Context) bool { return strings.HasPrefix(c.Request.URL.Path, "/api/") }
+
+// openAPIPath is the one address under /api/ that needs no key.
+const openAPIPath = "/api/openapi.yaml"
+
+//go:embed openapi.yaml
+var openAPI []byte
+
+// apiDescription sends the description of the API, for people and their tools.
+func (s *Server) apiDescription(c *gin.Context) { c.Data(http.StatusOK, "application/yaml", openAPI) }
 
 // The codes of errors, which programs rely on. They must not change.
 const (
@@ -27,6 +39,7 @@ const (
 	codeLinkHeld       = "link_held"
 	codeTooLarge       = "too_large"
 	codeInvalidFields  = "invalid_fields"
+	codeRateLimited    = "rate_limited"
 	codeInternal       = "internal"
 )
 
@@ -43,6 +56,7 @@ var apiErrors = map[string]struct {
 	codeLinkHeld:       {http.StatusConflict, "An admin switched this link off. Ask an admin to switch it on."},
 	codeTooLarge:       {http.StatusRequestEntityTooLarge, "The body is larger than 64 KB."},
 	codeInvalidFields:  {http.StatusUnprocessableEntity, "Some fields are not valid."},
+	codeRateLimited:    {http.StatusTooManyRequests, "Too many requests with this key. Retry-After says how many seconds to wait."},
 	codeInternal:       {http.StatusInternalServerError, "Something went wrong. Please try again in a moment."},
 }
 
@@ -57,19 +71,23 @@ func apiCodeFor(status int) string {
 	return codeInternal
 }
 
+// errorAnswer is an error as the API shows it.
+type errorAnswer struct {
+	Error problemAnswer `json:"error"`
+}
+
+type problemAnswer struct {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Fields  users.FieldErrors `json:"fields,omitzero"`
+}
+
 // apiError ends the request. Every error of the API is written here. The fields
 // belong to codeInvalidFields alone.
 func (s *Server) apiError(c *gin.Context, code string, fields users.FieldErrors) {
 	c.Abort()
-	type problem struct {
-		Code    string            `json:"code"`
-		Message string            `json:"message"`
-		Fields  users.FieldErrors `json:"fields,omitzero"`
-	}
 	known := apiErrors[code]
-	s.sendJSON(c, known.status, struct {
-		Error problem `json:"error"`
-	}{problem{Code: code, Message: known.message, Fields: fields}})
+	s.sendJSON(c, known.status, errorAnswer{problemAnswer{Code: code, Message: known.message, Fields: fields}})
 }
 
 // sendJSON writes an answer of the API. It is built first, so that an error never
@@ -104,7 +122,7 @@ const apiKeyKey = "api_key"
 
 // requireKey finds the person that a key acts for, freshly for every request. It
 // takes a key from the Authorization header only, and never a session. All keys
-// that do not work get the same answer.
+// that do not work get the same answer, and one that works is held to its limit.
 func (s *Server) requireKey(c *gin.Context) {
 	ctx := c.Request.Context()
 	scheme, whole, _ := strings.Cut(c.GetHeader("Authorization"), " ")
@@ -123,11 +141,16 @@ func (s *Server) requireKey(c *gin.Context) {
 	}
 	c.Set(userKey, u)
 	c.Set(apiKeyKey, key)
+	var limit attempts.TooManyAttempts
+	if errors.As(s.apiRequests.Take(attempts.Rule{Key: strconv.FormatInt(key.ID, 10), Limit: s.apiLimit}), &limit) {
+		setRetryAfter(c, limit)
+		s.apiError(c, codeRateLimited, nil)
+		return
+	}
 	// This only informs the owner, so it does not stop the request.
 	if err := s.users.NoteKeyUse(ctx, key.ID); err != nil {
 		s.log.Error("note the use of an API key", "request_id", c.GetString(requestIDKey), "error", err)
 	}
-	// The limit for each key belongs here: after the key, before requireWrite.
 }
 
 // requireWrite refuses a key that may only read. It comes after requireKey.

@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"html/template"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"penny/internal/analytics"
+	"penny/internal/attempts"
 	"penny/internal/config"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -35,6 +37,9 @@ type Options struct {
 	Ping     func(context.Context) error
 	Log      *slog.Logger
 	Proxy    config.Proxy
+	// APIRateLimit is how many requests each API key may make in a minute. 0
+	// means the default of 120.
+	APIRateLimit int
 	// AccentColor and LogoPath fit Penny to a brand. Both may be empty.
 	AccentColor, LogoPath string
 }
@@ -56,6 +61,8 @@ type Server struct {
 	assets      *assets
 	pages       map[string]*template.Template
 	proxy       config.Proxy
+	apiLimit    int
+	apiRequests *attempts.Limiter // counts per API key
 	warnOnce    sync.Once
 }
 
@@ -66,6 +73,7 @@ func New(o Options) (*Server, error) {
 		users: o.Users, links: o.Links, recorder: o.Recorder, analytics: o.Analytics,
 		root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
+		apiLimit:    cmp.Or(o.APIRateLimit, 120), apiRequests: attempts.New(time.Minute, time.Now),
 	}
 	if s.zone == nil {
 		s.zone = time.UTC
@@ -161,8 +169,10 @@ func (s *Server) routes() {
 	app.GET("/users/:id/remove", s.removeUserForm)
 	app.POST("/users/:id/remove", s.removeUser)
 
-	// Every route of the API belongs to this group, which asks for a key. One
-	// that changes something also needs requireWrite.
+	e.GET(openAPIPath, s.apiDescription)
+	// Every other route of the API belongs to this group, which asks for a key.
+	// One that changes something also needs requireWrite. All of them must be in
+	// openapi.yaml.
 	api := e.Group("/api/v1", s.requireKey)
 	api.POST("/links", s.requireWrite, s.apiCreateLink)
 	api.GET("/links", s.apiListLinks)
