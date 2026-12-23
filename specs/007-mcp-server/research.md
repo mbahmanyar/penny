@@ -48,7 +48,8 @@ Based on the code as of 2026-12-23 and the source of the SDK at version 1.9.1.
 ## Unknown results
 
 - **Decision**: a failure before a connection exists is "not reachable". After that, a create without a complete answer has an
-  unknown result, and the text says to look before trying again. An error 500 to 599 without the API's form counts the same.
+  unknown result, and the text says to look before trying again. An error from 500 on that is not `internal` in the API's form, or a 201 that
+  is not a link, counts the same.
 - **Rationale**: a server or CDN may have done the work before the answer was lost.
 - **No retries**: the connector has none. Go's HTTP client may resend a reading request when a kept connection turns out to be closed, which
   changes nothing. It never does this for creating once anything was sent.
@@ -95,8 +96,8 @@ Based on the code as of 2026-12-23 and the source of the SDK at version 1.9.1.
 - **Decision**: the assistant does it, guided by the tool's description. The connector only refuses a call without a source, medium or
   campaign. The API keeps them optional.
 - **Rationale**: the assistant knows the conversation, and Penny does not. Making them required keeps an assistant from skipping them.
-- **Same names each time**: the description lists common channels, and tells the assistant to look at earlier links with `list_links` when it
-  is unsure which name was used. The connector does not rewrite values, so a person can choose others.
+- **Same names each time**: the description lists common channels, and has one form for dates, and tells the assistant to look at the
+  newest links with `list_links` first. Without this, a real assistant gave one campaign three names. The connector does not rewrite values, so a person can choose others.
 - **Alternatives considered**: a list of allowed values, which never fits everyone; deriving them from the destination in Penny, which says
   nothing about where the link will be used.
 

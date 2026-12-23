@@ -48,9 +48,9 @@ Work out the UTM fields by these rules, so that each channel and campaign always
 - Use only lowercase letters from a to z without accents, digits from 0 to 9, and hyphens between words, like summer-sale.
 - source is where the link is placed: instagram, linkedin, newsletter, google, or the name of a partner.
 - medium is the kind of channel: social, email, cpc for paid ads, referral for partners, print for paper and posters.
-- campaign is what the link is for, with the year or month if it happens again: summer-sale-2027.
+- campaign is what the link is for, then the year if a time is named or it happens again: summer-sale-2027. Add a month only if it happens several times a year, as a number after the year, never as a word: newsletter-2027-03.
 - term is only for paid search words. content tells apart several links of one campaign on the same channel: story, bio.
-- Use the names that earlier links have. When unsure, look with list_links first.
+- Before creating a link, look at the newest links with list_links without query (it does not search UTM fields), unless you already did in this conversation. For the same thing, use their campaign, source and medium exactly, unless the person names others.
 - If the person names values, use those as given. If it is not clear where the link will be used or what for, ask. Do not make up a campaign.
 - Afterwards, show the person the short address and the UTM fields that you used.`,
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: new(false)},

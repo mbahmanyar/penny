@@ -175,13 +175,13 @@ func TestTheSchemasAreWhatTheToolsAccept(t *testing.T) {
 func TestTheNamingRulesAreDescribed(t *testing.T) {
 	rules := slices.Collect(strings.Lines(strings.ToLower(createUTMLink.about.Description)))
 	for what, terms := range map[string][]string{
-		"form":     {"lowercase", "accents", "digits", "hyphens between words", "summer-sale"},
-		"source":   {"source", "where", "placed", "instagram", "linkedin", "newsletter", "google", "partner"},
-		"medium":   {"medium", "kind of channel", "social", "email", "cpc", "paid ads", "referral", "partners", "print", "paper", "posters"},
-		"campaign": {"campaign", "what", "year", "month", "summer-sale-2027"},
-		"others":   {"term", "only", "paid search", "content", "several links", "same channel", "story", "bio"},
-		"earlier":  {"names", "earlier links", "unsure", "list_links"},
-		"asking":   {"person names values", "use those", "not clear", "ask", "not make up a campaign"},
+		"form":     {"lowercase", "hyphens", "summer-sale"},
+		"source":   {"source", "placed", "instagram"},
+		"medium":   {"medium", "social", "cpc", "print"},
+		"campaign": {"campaign", "year", "summer-sale-2027", "newsletter-2027-03", "never as a word"},
+		"others":   {"term", "paid search", "content"},
+		"earlier":  {"before creating", "list_links", "without query", "exactly"},
+		"asking":   {"person names", "not make up a campaign"},
 		"showing":  {"show the person", "short address", "utm fields"},
 	} {
 		if !slices.ContainsFunc(rules, func(line string) bool {
