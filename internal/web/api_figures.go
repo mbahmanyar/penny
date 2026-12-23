@@ -3,11 +3,13 @@ package web
 import (
 	"maps"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"penny/internal/analytics"
+	"penny/internal/links"
 	"penny/internal/users"
 )
 
@@ -55,6 +57,22 @@ type entryAnswer struct {
 	Share  float64 `json:"share"`
 }
 
+// overviewAnswer is the figures of all links of the key's owner together, or of
+// those with one tag.
+type overviewAnswer struct {
+	figuresAnswer
+	TopLinks []topLinkAnswer `json:"top_links"`
+}
+
+type topLinkAnswer struct {
+	ID       int64   `json:"id"`
+	ShortURL string  `json:"short_url"`
+	Slug     string  `json:"slug"`
+	Title    string  `json:"title"`
+	Clicks   int64   `json:"clicks"`
+	Share    float64 `json:"share"`
+}
+
 func (s *Server) figuresAnswer(f analytics.Figures) figuresAnswer {
 	answer := figuresAnswer{
 		Range: f.Period.Range, From: f.Period.Starts[0].In(s.zone), To: f.Period.End.In(s.zone), TimeZone: s.zone.String(),
@@ -80,18 +98,20 @@ func entryAnswers(entries []analytics.Entry) []entryAnswer {
 	return answers
 }
 
-// apiLinkStats answers with what the link's page shows for the same range. As
-// with a change, the link is looked up before the rest of the request is read.
-func (s *Server) apiLinkStats(c *gin.Context) {
-	link, ok := s.pathLink(c)
-	if !ok {
-		return
+func (s *Server) overviewAnswer(f analytics.Figures) overviewAnswer {
+	answer := overviewAnswer{figuresAnswer: s.figuresAnswer(f), TopLinks: make([]topLinkAnswer, len(f.TopLinks))}
+	for i, l := range f.TopLinks {
+		answer.TopLinks[i] = topLinkAnswer{
+			ID: l.ID, ShortURL: s.shortAddress(l.Slug), Slug: l.Slug, Title: l.Title, Clicks: l.Clicks, Share: l.Share,
+		}
 	}
-	query, problems, ok := s.readQuery(c, "range", "from", "to")
-	if !ok {
-		return
-	}
-	asked := analytics.Range{Name: analytics.Range30Days, From: query.Get("from"), To: query.Get("to")}
+	return answer
+}
+
+// readRange reads the range from the query, or ends the request if that or anything
+// else in the query is wrong. The days of a custom range are left to the service.
+func (s *Server) readRange(c *gin.Context, query url.Values, problems users.FieldErrors) (asked analytics.Range, ok bool) {
+	asked = analytics.Range{Name: analytics.Range30Days, From: query.Get("from"), To: query.Get("to")}
 	if query.Has("range") {
 		asked.Name = query.Get("range")
 	}
@@ -107,6 +127,45 @@ func (s *Server) apiLinkStats(c *gin.Context) {
 	if len(problems)+len(wrong) > 0 {
 		maps.Copy(wrong, s.analytics.CheckRange(asked)) // of custom days, to name everything at once
 		s.refuseFields(c, problems, wrong)
+		return analytics.Range{}, false
+	}
+	return asked, true
+}
+
+// apiOverview answers with what the page "Analytics" shows for "My links". The
+// owner is not read from the request: the user of a key has OwnLinksOnly, so the
+// service counts their links alone, also for an admin.
+func (s *Server) apiOverview(c *gin.Context) {
+	query, problems, ok := s.readQuery(c, "tag", "range", "from", "to")
+	if !ok {
+		return
+	}
+	asked, ok := s.readRange(c, query, problems)
+	if !ok {
+		return
+	}
+	actor, _ := currentUser(c)
+	figures, err := s.analytics.Overview(c.Request.Context(), actor, links.Filter{Tag: query.Get("tag")}, asked)
+	if err != nil {
+		s.apiRefused(c, err) // the days of a custom range are checked there
+		return
+	}
+	s.sendJSON(c, http.StatusOK, s.overviewAnswer(figures))
+}
+
+// apiLinkStats answers with what the link's page shows for the same range. As
+// with a change, the link is looked up before the rest of the request is read.
+func (s *Server) apiLinkStats(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
+	}
+	query, problems, ok := s.readQuery(c, "range", "from", "to")
+	if !ok {
+		return
+	}
+	asked, ok := s.readRange(c, query, problems)
+	if !ok {
 		return
 	}
 	actor, _ := currentUser(c)

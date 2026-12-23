@@ -31,6 +31,7 @@ var apiRoutes = []struct {
 	{http.MethodDelete, linksPath + "/:id", []ask{{}}},
 	{http.MethodGet, linksPath + "/:id/stats", []ask{{query: "?range=7d"}, {query: "?range=nope"}, {query: "?range=custom"}}},
 	{http.MethodGet, linksPath + "/:id/qr", []ask{{query: "?format=png"}, {query: "?format=gif"}, {query: "?size=256"}}},
+	{http.MethodGet, statsPath, []ask{{query: "?range=7d"}, {query: "?tag=x"}, {query: "?range=nope"}}},
 }
 
 // wrongAsks are wrong at every address that reads this part of a request.
@@ -41,8 +42,9 @@ var wrongAsks = []ask{{query: "?nope=1"}, {query: "?a=%zz"}, {body: `{"nope": 1}
 // services limit a key only in which links it reaches: an admin's key would pass
 // there for managing people. So no route may be about people or keys.
 //
-// The checks cover the list and the addresses of one link. A new kind of route,
-// such as a file of all links, needs its own check of whose links it reaches.
+// The checks here cover the list and the addresses of one link, and
+// TestTheOverviewCountsOnlyOwnLinks covers the overview. A new kind of route, such
+// as a file of all links, needs its own check of whose links it reaches.
 //
 // Only the description needs no key. It is the same for everyone.
 func TestAPIRoutesAreAllChecked(t *testing.T) {
@@ -55,8 +57,8 @@ func TestAPIRoutesAreAllChecked(t *testing.T) {
 	const oneLinkPath = linksPath + "/:id"
 	for _, r := range apiRoutes {
 		checked = append(checked, r.method+" "+r.path)
-		if r.path != linksPath && r.path != oneLinkPath && !strings.HasPrefix(r.path, oneLinkPath+"/") {
-			t.Errorf("%s is neither the list nor about one link", r.path)
+		if r.path != linksPath && r.path != oneLinkPath && !strings.HasPrefix(r.path, oneLinkPath+"/") && r.path != statsPath {
+			t.Errorf("%s is neither the list, nor about one link, nor the overview", r.path)
 		}
 	}
 	slices.Sort(registered)
@@ -210,6 +212,91 @@ func TestAdminsListOnlyTheirOwnLinksWithAKey(t *testing.T) {
 	list("a moved link", url.Values{"status": {"disabled"}}, "members-held")
 	linkIs(t, "a moved link", s.api(http.MethodGet, linksPath+"/3", key, ""), 200)
 	wantAPIError(t, "the removed user", s.api(http.MethodGet, linksPath, members, ""), 401, "invalid_key")
+}
+
+// The clicks of each person differ in everything that the overview tells, so a
+// click on someone else's link would show in every part of it.
+func TestTheOverviewCountsOnlyOwnLinks(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member, other := s.addUser(admin, "member@example.com", "user"), s.addUser(admin, "other@example.com", "admin")
+	s.addLink(admin, url.Values{"slug": {"admins"}, "tags": {"shared, admins"}})
+	s.addLink(member, url.Values{"slug": {"members"}, "tags": {"shared, members"}})
+	held := s.addLink(member, url.Values{"slug": {"members-held"}, "tags": {"shared"}})
+	s.addLink(other, url.Values{"slug": {"others"}, "tags": {"shared"}})
+	wantRedirect(t, "hold", s.post(held+"/disable", url.Values{"back": {held}}, admin), held+"?done=disabled")
+
+	of := func(c stored, visitors ...byte) (clicks []stored) {
+		for _, c.visitor = range visitors {
+			clicks = append(clicks, c)
+		}
+		return clicks
+	}
+	s.addClicks("admins", of(stored{country: "DE", device: "desktop", browser: "Firefox", system: "Windows", site: "a.example.org"}, 1)...)
+	members := stored{country: "FR", device: "mobile", browser: "Safari", system: "iOS", site: "m.example.org"}
+	s.addClicks("members-held", of(members, 2, 3)...)
+	members.qr = true
+	s.addClicks("members", of(members, 4, 5, 6)...)
+	s.addClicks("others", of(stored{country: "AT", device: "tablet", browser: "Edge", system: "Linux", site: "o.example.org"}, 7, 8, 9, 10)...)
+	s.addClicks("admins", stored{bot: true})
+	s.addClicks("members", stored{bot: true}, stored{bot: true})
+	s.addClicks("others", stored{bot: true}, stored{bot: true}, stored{bot: true})
+
+	read := func(cookie *http.Cookie) string { return s.newKey(cookie, keyValues("Report", "read", "")) }
+	adminsKey, membersKey, othersKey := read(admin), read(member), read(other)
+	const (
+		admins       = "1 clicks, 1 visitors, 1 bots, 0 by QR code, 1 others, 1 over time: Germany 1, Desktop 1, Firefox 1, Windows 1, a.example.org 1; admins 1"
+		theMembers   = "5 clicks, 5 visitors, 2 bots, 3 by QR code, 2 others, 5 over time: France 5, Mobile 5, Safari 5, iOS 5, m.example.org 5; members 3, members-held 2"
+		theOthers    = "4 clicks, 4 visitors, 3 bots, 0 by QR code, 4 others, 4 over time: Austria 4, Tablet 4, Edge 4, Linux 4, o.example.org 4; others 4"
+		withTheMoved = "6 clicks, 6 visitors, 3 bots, 3 by QR code, 3 others, 6 over time: France 5, Germany 1, Mobile 5, Desktop 1, Safari 5, Firefox 1, " +
+			"iOS 5, Windows 1, m.example.org 5, a.example.org 1; members 3, members-held 2, admins 1"
+		nothing = "0 clicks, 0 visitors, 0 bots, 0 by QR code, 0 others, 0 over time: ; "
+	)
+	counts := func(what, key, query, sent, want string) {
+		t.Helper()
+		f, _ := overviewOf(t, what+query, s.api(http.MethodGet, statsPath+query, key, sent))
+		var overTime int64
+		for _, p := range f.OverTime.Values {
+			overTime += p.Clicks
+		}
+		var entries, top []string
+		for _, e := range slices.Concat(f.Countries, f.Devices, f.Browsers, f.Systems, f.Sites) {
+			entries = append(entries, fmt.Sprint(e.Name, " ", e.Clicks))
+		}
+		for _, l := range f.TopLinks {
+			top = append(top, fmt.Sprint(l.Slug, " ", l.Clicks))
+			linkIs(t, what+query+": "+l.Slug, s.api(http.MethodGet, fmt.Sprint(linksPath, "/", l.ID), key, ""), 200)
+		}
+		if got := fmt.Sprintf("%d clicks, %d visitors, %d bots, %d by QR code, %d others, %d over time: %s; %s", f.Clicks, f.Visitors,
+			f.Bots, f.FromQR, f.Others, overTime, strings.Join(entries, ", "), strings.Join(top, ", ")); got != want {
+			t.Errorf("%s%s: got\n%s, want\n%s", what, query, got, want)
+		}
+	}
+	all := func(what, key, want string) {
+		t.Helper()
+		for _, query := range []string{"", "?range=7d", "?range=24h", "?tag=shared", "?tag=Shared&range=90d"} {
+			counts(what, key, query, "", want)
+		}
+		// A body is not read, so it cannot choose an owner either.
+		counts(what+" with a body", key, "", `{"owner": "all", "user_id": 2}`, want)
+		for _, query := range []string{"?owner=all", "?owner=1", "?owner=2", "?owner=3&tag=shared", "?owner_id=2", "?user_id=2", "?everyone=true"} {
+			wantAPIError(t, what+query, s.api(http.MethodGet, statsPath+query, key, ""), 422, "invalid_fields")
+		}
+	}
+	all("an admin", adminsKey, admins)
+	all("a user", membersKey, theMembers)
+	all("another admin", othersKey, theOthers)
+	counts("an admin, another's tag", adminsKey, "?tag=members", "", nothing)
+	counts("a user, another's tag", membersKey, "?tag=admins", "", nothing)
+
+	wantRedirect(t, "make an admin", s.post("/app/users/2", userValues("Someone", "member@example.com", "admin"), admin), "/app/users?done=saved")
+	all("a user who became an admin", membersKey, theMembers)
+
+	wantRedirect(t, "remove", s.post("/app/users/2/remove", nil, admin), "/app/users?done=removed")
+	all("an admin with the moved links", adminsKey, withTheMoved)
+	counts("an admin, the tag of a moved link", adminsKey, "?tag=members", "",
+		"3 clicks, 3 visitors, 2 bots, 3 by QR code, 0 others, 3 over time: France 3, Mobile 3, Safari 3, iOS 3, m.example.org 3; members 3")
+	all("another admin after the move", othersKey, theOthers)
+	wantAPIError(t, "the removed user", s.api(http.MethodGet, statsPath, membersKey, ""), 401, "invalid_key")
 }
 
 func TestKeysOpenNothingInTheDashboard(t *testing.T) {

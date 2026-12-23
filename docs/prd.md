@@ -4,7 +4,7 @@ Dec 20, 2026 · updated Dec 21, 2026 · @Bita
 
 ## Overview
 
-Penny is a self-hosted link shortener written in Go, for one person or a small team to manage marketing links next to an existing site. An admin sets it up and creates the other users. Users create short links, tag them by campaign, download QR codes and read click analytics. They can do the same from their own code through a REST API, or from an AI assistant through an MCP server.
+Penny is a self-hosted link shortener written in Go, for one person or a small team to manage marketing links next to an existing site. An admin sets it up and creates the other users. Users create short links, tag them by campaign, download QR codes and read click analytics. They can do the same from their own code through a REST API. From an AI assistant, they can create links with UTM fields and read their analytics, through an MCP server.
 
 It is a personal project first. The code may be published on GitHub, so the repository must be safe to make public at any time.
 
@@ -165,6 +165,7 @@ Each click stores: time, link, country, device type, OS, browser, referrer domai
 | DELETE | /api/v1/links/{id} | read-write | Delete a link |
 | GET | /api/v1/links/{id}/stats | read | Totals and breakdowns for a range |
 | GET | /api/v1/links/{id}/qr | read | QR code as PNG or SVG |
+| GET | /api/v1/stats | read | Overview of the key owner’s links for a range, with the top 10 links; `tag` |
 
 - The API uses the same fields and validation as the dashboard.
 - Errors look like `{"error": {"code": "slug_taken", "message": "…"}}` with the right HTTP status.
@@ -174,16 +175,18 @@ Each click stores: time, link, country, device type, OS, browser, referrer domai
 
 ### H. MCP server
 
-`penny mcp` runs on the user’s own computer over stdio and calls the REST API of the deployed server. It is configured with `PENNY_URL` and `PENNY_API_KEY`, and has no database access.
+`penny mcp` runs on the user’s own computer over stdio and calls the REST API of the deployed server. It is configured with `PENNY_URL` and `PENNY_API_KEY`, and has no database access. The README shows how to build it as a single file for Windows, macOS and Linux.
 
 | Tool | Inputs | Returns |
 | --- | --- | --- |
-| create\_short\_link | url, slug?, title?, tags?, utm?, expires\_at? | short URL, link ID |
-| list\_links | query?, tag?, status?, limit? | links with slug, title, destination, clicks |
-| get\_link\_stats | link ID, range? | totals, uniques, top countries, referrers, devices |
-| update\_link | link ID, destination?, title?, tags?, status? | updated link |
+| create\_utm\_link | url, utm (source, medium and campaign required), slug?, title?, tags?, expires\_at? | the new link, with its short URL, link ID and UTM fields |
+| list\_links | query?, tag?, status?, limit?, cursor? | links with link ID, slug, title, destination, clicks; how to get the next page |
+| get\_link\_stats | link ID, range?, from?, to? | all figures of the link’s page |
+| get\_overview\_stats | tag?, range?, from?, to? | the same figures across the person’s own links, and the top 10 links |
 
-There is no delete tool, and link passwords cannot be set through MCP.
+The assistant works out the UTM fields from what the person says. The tool’s description holds the naming rules, and the assistant shows the person what it used.
+
+MCP only creates links and reads. No tool changes or deletes a link, and link passwords cannot be set through MCP.
 
 ### I. Google sign-in
 

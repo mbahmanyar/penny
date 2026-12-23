@@ -1,8 +1,10 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -14,7 +16,11 @@ import (
 
 	"penny/internal/analytics"
 	"penny/internal/db/dbtest"
+	"penny/internal/links"
+	"penny/internal/users"
 )
+
+const statsPath = "/api/v1/stats"
 
 // apiFigures is what contracts/api.md promises about the figures of a link.
 type apiFigures struct {
@@ -49,6 +55,22 @@ type apiEntry struct {
 	Share  float64 `json:"share"`
 }
 
+// apiOverviewFigures is what contracts/api.md promises about the figures of all
+// links together.
+type apiOverviewFigures struct {
+	apiFigures
+	TopLinks []apiTopLink `json:"top_links"`
+}
+
+type apiTopLink struct {
+	ID       int64   `json:"id"`
+	ShortURL string  `json:"short_url"`
+	Slug     string  `json:"slug"`
+	Title    string  `json:"title"`
+	Clicks   int64   `json:"clicks"`
+	Share    float64 `json:"share"`
+}
+
 var figureFields = []string{"range", "from", "to", "time_zone", "clicks", "unique_visitors", "bot_clicks_left_out",
 	"clicks_over_time", "unit", "values", "countries", "devices", "browsers", "operating_systems", "referrers",
 	"qr_clicks", "other_clicks"}
@@ -59,7 +81,26 @@ func figuresOf(t *testing.T, what string, res *http.Response) (apiFigures, strin
 	t.Helper()
 	var figures apiFigures
 	text := readJSON(t, what, res, 200, &figures)
-	for _, name := range figureFields {
+	wantFields(t, what, text, figureFields...)
+	return figures, text
+}
+
+// overviewOf is figuresOf for all links together.
+func overviewOf(t *testing.T, what string, res *http.Response) (apiOverviewFigures, string) {
+	t.Helper()
+	var figures apiOverviewFigures
+	text := readJSON(t, what, res, 200, &figures)
+	wantFields(t, what, text, figureFields...)
+	wantFields(t, what, text, "top_links")
+	if len(figures.TopLinks) > 0 {
+		wantFields(t, what, text, "id", "short_url", "slug", "title", "share")
+	}
+	return figures, text
+}
+
+func wantFields(t *testing.T, what, text string, names ...string) {
+	t.Helper()
+	for _, name := range names {
 		if !strings.Contains(text, `"`+name+`":`) {
 			t.Errorf("%s: the answer lacks %s: %s", what, name, text)
 		}
@@ -67,7 +108,80 @@ func figuresOf(t *testing.T, what string, res *http.Response) (apiFigures, strin
 	if strings.Contains(text, "null") {
 		t.Errorf("%s: the answer has a null: %s", what, text)
 	}
-	return figures, text
+}
+
+// wantFigures checks that an answer has the figures that a page gets from the
+// service. It was sent between the two times.
+func (s *site) wantFigures(what string, got apiFigures, want analytics.Figures, before, after time.Time) {
+	s.t.Helper()
+	if got.Clicks != want.Clicks || got.Visitors != want.Visitors || got.Bots != want.Bots || got.FromQR != want.FromQR ||
+		got.Others != want.Others || got.Range != want.Period.Range || got.TimeZone != s.zone.String() {
+		s.t.Errorf("%s: got %+v, the page gets %+v", what, got, want)
+	}
+	var values []apiPoint
+	for _, p := range want.OverTime {
+		values = append(values, apiPoint{p.Start.In(s.zone).Format(time.RFC3339Nano), p.Clicks})
+	}
+	if !slices.Equal(got.OverTime.Values, values) || got.From != values[0].Start {
+		s.t.Errorf("%s: from %s with %v, want %v", what, got.From, got.OverTime.Values, values)
+	}
+	to, err := time.Parse(time.RFC3339Nano, got.To)
+	switch {
+	case err != nil || got.To != to.In(s.zone).Format(time.RFC3339Nano):
+		s.t.Errorf("%s: to is %q, which has not the offset of the zone: %v", what, got.To, err)
+	case got.Range == analytics.RangeCustom && !to.Equal(want.Period.End):
+		s.t.Errorf("%s: to is %s, want %s", what, got.To, want.Period.End)
+	case got.Range != analytics.RangeCustom && (to.Before(before) || to.After(after)):
+		s.t.Errorf("%s: to is %s, not the time of the request", what, got.To)
+	}
+	for name, lists := range map[string]struct {
+		got  []apiEntry
+		want []analytics.Entry
+	}{
+		"countries": {got.Countries, want.Countries}, "devices": {got.Devices, want.Devices},
+		"browsers": {got.Browsers, want.Browsers}, "systems": {got.Systems, want.Systems}, "sites": {got.Sites, want.Sites},
+	} {
+		var entries []apiEntry
+		for _, e := range lists.want {
+			entries = append(entries, apiEntry(e))
+		}
+		if !slices.Equal(lists.got, entries) {
+			s.t.Errorf("%s, %s: got %v, want %v", what, name, lists.got, entries)
+		}
+	}
+}
+
+// wantSameOnPage checks that a page shows the figures of an answer.
+func wantSameOnPage(t *testing.T, what, page string, got apiFigures) {
+	t.Helper()
+	if total(page, "Total clicks") != fmt.Sprint(got.Clicks) || total(page, "Unique visitors") != fmt.Sprint(got.Visitors) {
+		t.Errorf("%s: the page has %s clicks and %s visitors, the API %d and %d", what,
+			total(page, "Total clicks"), total(page, "Unique visitors"), got.Clicks, got.Visitors)
+	}
+	if got.Clicks == 0 {
+		return // the page has neither a chart nor breakdowns
+	}
+	var inRows []string
+	for _, p := range got.OverTime.Values {
+		inRows = append(inRows, fmt.Sprint(p.Clicks))
+	}
+	if !slices.Equal(rows(page), inRows) {
+		t.Errorf("%s: the page has the rows %v, the API %v", what, rows(page), inRows)
+	}
+	shown := slices.Concat(got.Countries, got.Devices, got.Browsers, got.Systems, got.Sites, []apiEntry{
+		{"From the QR code", got.FromQR, float64(got.FromQR) / float64(got.Clicks)},
+		{"All others", got.Others, float64(got.Others) / float64(got.Clicks)},
+	})
+	var bars []string
+	for _, e := range shown {
+		if e.Share < 0 || e.Share > 1 || e.Share != float64(e.Clicks)/float64(got.Clicks) {
+			t.Errorf("%s: %s has the share %v of %d clicks", what, e.Name, e.Share, got.Clicks)
+		}
+		bars = append(bars, e.Name+": "+newBar(analytics.Entry(e)).Text)
+	}
+	if onPage := sharesOnPage(page); !slices.Equal(onPage, bars) {
+		t.Errorf("%s: the page has the bars %q, the API %q", what, onPage, bars)
+	}
 }
 
 // sharesOnPage returns the name and the number of every bar, in order.
@@ -77,6 +191,15 @@ func sharesOnPage(page string) (bars []string) {
 		bars = append(bars, html.UnescapeString(m[1]+": "+m[2]))
 	}
 	return bars
+}
+
+// topLinksOnPage returns the ID, the name and the number of every top link, in order.
+func topLinksOnPage(page string) (top []string) {
+	for _, m := range regexp.MustCompile(`<a href="/app/links/(\d+)\?[^"]*">([^<]*)</a><br><span class="muted">[^<]*</span></span>\s*`+
+		`<span class="share-number">([^<]*)</span>`).FindAllStringSubmatch(page, -1) {
+		top = append(top, html.UnescapeString(m[1]+" "+m[2]+": "+m[3]))
+	}
+	return top
 }
 
 func TestFiguresThroughTheAPI(t *testing.T) {
@@ -146,69 +269,13 @@ func TestFiguresThroughTheAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Clicks != want.Clicks || got.Visitors != want.Visitors || got.Bots != want.Bots || got.FromQR != want.FromQR ||
-			got.Others != want.Others || got.Range != want.Period.Range {
-			t.Errorf("%q: got %+v, the page gets %+v", tc.query, got, want)
-		}
-		var values []apiPoint
-		for _, p := range want.OverTime {
-			values = append(values, apiPoint{p.Start.In(berlin).Format(time.RFC3339Nano), p.Clicks})
-		}
-		if !slices.Equal(got.OverTime.Values, values) || got.From != values[0].Start {
-			t.Errorf("%q: from %s with %v, want %v", tc.query, got.From, got.OverTime.Values, values)
-		}
-		to, err := time.Parse(time.RFC3339Nano, got.To)
-		switch {
-		case err != nil || got.To != to.In(berlin).Format(time.RFC3339Nano):
-			t.Errorf("%q: to is %q, which has not the offset of the zone: %v", tc.query, got.To, err)
-		case tc.applied == "custom" && got.To != "2026-01-08T00:00:00+01:00":
+		s.wantFigures(fmt.Sprintf("%q", tc.query), got, want, before, after)
+		if tc.applied == "custom" && got.To != "2026-01-08T00:00:00+01:00" {
 			t.Errorf("%q: to is %s", tc.query, got.To)
-		case tc.applied != "custom" && (to.Before(before) || to.After(after)):
-			t.Errorf("%q: to is %s, not the time of the request", tc.query, got.To)
 		}
-		for name, lists := range map[string]struct {
-			got  []apiEntry
-			want []analytics.Entry
-		}{
-			"countries": {got.Countries, want.Countries}, "devices": {got.Devices, want.Devices},
-			"browsers": {got.Browsers, want.Browsers}, "systems": {got.Systems, want.Systems}, "sites": {got.Sites, want.Sites},
-		} {
-			var entries []apiEntry
-			for _, e := range lists.want {
-				entries = append(entries, apiEntry(e))
-			}
-			if !slices.Equal(lists.got, entries) {
-				t.Errorf("%q, %s: got %v, want %v", tc.query, name, lists.got, entries)
-			}
-		}
-
 		page := body(t, s.get(path+tc.query, member))
-		if total(page, "Total clicks") != fmt.Sprint(got.Clicks) || total(page, "Unique visitors") != fmt.Sprint(got.Visitors) {
-			t.Errorf("%q: the page has %s clicks and %s visitors, the API %d and %d", tc.query,
-				total(page, "Total clicks"), total(page, "Unique visitors"), got.Clicks, got.Visitors)
-		}
+		wantSameOnPage(t, fmt.Sprintf("%q", tc.query), page, got)
 		wantOnPage(t, tc.query, page, "1 click by bots is not included.")
-		var inRows []string
-		for _, p := range got.OverTime.Values {
-			inRows = append(inRows, fmt.Sprint(p.Clicks))
-		}
-		if !slices.Equal(rows(page), inRows) {
-			t.Errorf("%q: the page has the rows %v, the API %v", tc.query, rows(page), inRows)
-		}
-		var bars []string
-		shown := slices.Concat(got.Countries, got.Devices, got.Browsers, got.Systems, got.Sites, []apiEntry{
-			{"From the QR code", got.FromQR, float64(got.FromQR) / float64(got.Clicks)},
-			{"All others", got.Others, float64(got.Others) / float64(got.Clicks)},
-		})
-		for _, e := range shown {
-			if e.Share < 0 || e.Share > 1 || e.Share != float64(e.Clicks)/float64(got.Clicks) {
-				t.Errorf("%q: %s has the share %v of %d clicks", tc.query, e.Name, e.Share, got.Clicks)
-			}
-			bars = append(bars, e.Name+": "+newBar(analytics.Entry(e)).Text)
-		}
-		if onPage := sharesOnPage(page); !slices.Equal(onPage, bars) {
-			t.Errorf("%q: the page has the bars %q, the API %q", tc.query, onPage, bars)
-		}
 	}
 
 	got, _ := figuresOf(t, "30 days", s.api(http.MethodGet, address, key, ""))
@@ -244,6 +311,154 @@ func TestFiguresWithoutClicks(t *testing.T) {
 	}
 }
 
+func TestOverviewThroughTheAPI(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newSiteIn(t, testBase, dbtest.Pool(t), berlin)
+	admin := sessionCookie(t, s.post("/setup", s.setupValues()))
+	member := s.addUser(admin, "member@example.com", "user")
+
+	// Twelve links, so that two are not among the top ones. The last has the most
+	// clicks, every second one has the tag, and every third one a title.
+	for i := range 12 {
+		values := url.Values{"slug": {fmt.Sprintf("link-%02d", i)}, "tags": {[]string{"summer, sale", "winter"}[i%2]}}
+		if i%3 == 0 {
+			values.Set("title", fmt.Sprintf("Title & %d", i))
+		}
+		s.addLink(member, values)
+		for n := range i + 1 {
+			s.addClicks(values.Get("slug"), stored{
+				site: fmt.Sprintf("site-%02d.example.org", i), country: []string{"DE", "FR", "GB", ""}[i%4],
+				device: []string{"desktop", "mobile", ""}[i%3], browser: []string{"Safari", "Firefox"}[n%2],
+				system: []string{"iOS", "Windows", "Linux"}[i%3], qr: n%3 == 0, visitor: byte(n), // the same people on every link
+			})
+		}
+	}
+	const recent, tagged = 78, 36
+	day := 24 * time.Hour
+	january := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+	s.addClicks("link-00", stored{bot: true, country: "US", qr: true}, stored{bot: true, at: january},
+		stored{at: time.Now().Add(-3 * day)}, stored{at: time.Now().Add(-20 * day)}, stored{at: time.Now().Add(-60 * day)},
+		stored{at: january, country: "DE", qr: true})
+	s.addClicks("link-01", stored{bot: true}, stored{at: january.Add(2 * day)})
+	// An admin's page shows only their own links, unless they choose others.
+	s.addLink(admin, url.Values{"slug": {"admins"}, "tags": {"summer"}})
+	s.addClicks("admins", stored{country: "AT", visitor: 99}, stored{bot: true}, stored{at: january})
+
+	people := []struct {
+		name   string
+		cookie *http.Cookie
+		key    string
+		actor  users.User // as in the dashboard
+	}{
+		{name: "a user", cookie: member, actor: users.User{ID: 2, Role: users.RoleUser}},
+		{name: "an admin", cookie: admin, actor: users.User{ID: 1, Role: users.RoleAdmin}},
+	}
+	for i := range people {
+		people[i].key = s.newKey(people[i].cookie, keyValues("Report", "read", ""))
+	}
+	const inJanuary = "range=custom&from=2026-01-05&to=2026-01-07"
+	for _, tc := range []struct {
+		query, applied string
+		tag            string
+		clicks, bots   int64 // of the user
+		top            int
+	}{
+		{"", "30d", "", recent + 2, 2, 10},
+		{"?tag=", "30d", "", recent + 2, 2, 10},
+		{"?range=24h", "24h", "", recent, 2, 10},
+		{"?range=7d", "7d", "", recent + 1, 2, 10},
+		{"?range=30d", "30d", "", recent + 2, 2, 10},
+		{"?range=90d", "90d", "", recent + 3, 2, 10},
+		{"?" + inJanuary, "custom", "", 2, 1, 2},
+		{"?tag=summer", "30d", "summer", tagged + 2, 1, 6},
+		{"?tag=+Summer+", "30d", "summer", tagged + 2, 1, 6},
+		{"?range=24h&tag=summer", "24h", "summer", tagged, 1, 6},
+		{"?range=7d&tag=summer", "7d", "summer", tagged + 1, 1, 6},
+		{"?range=30d&tag=summer", "30d", "summer", tagged + 2, 1, 6},
+		{"?range=90d&tag=summer", "90d", "summer", tagged + 3, 1, 6},
+		{"?tag=summer&" + inJanuary, "custom", "summer", 1, 1, 1},
+		{"?range=7d&tag=winter", "7d", "winter", recent - tagged, 1, 6},
+	} {
+		for _, p := range people {
+			what := fmt.Sprintf("%s, %q", p.name, tc.query)
+			before := time.Now()
+			got, _ := overviewOf(t, what, s.api(http.MethodGet, statsPath+tc.query, p.key, ""))
+			after := time.Now()
+			if got.Range != tc.applied || p.cookie == member && (got.Clicks != tc.clicks || got.Bots != tc.bots || len(got.TopLinks) != tc.top) {
+				t.Errorf("%s: range %s, %d clicks, %d by bots, %d top links", what, got.Range, got.Clicks, got.Bots, len(got.TopLinks))
+			}
+
+			asked := analytics.Range{Name: tc.applied}
+			if tc.applied == "custom" {
+				asked.From, asked.To = "2026-01-05", "2026-01-07"
+			}
+			want, err := s.analytics.Overview(t.Context(), p.actor, links.Filter{Tag: tc.tag}, asked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.wantFigures(what, got.apiFigures, want, before, after)
+			var top []apiTopLink
+			for _, l := range want.TopLinks {
+				top = append(top, apiTopLink{l.ID, testBase + "/" + l.Slug, l.Slug, l.Title, l.Clicks, l.Share})
+			}
+			if !slices.Equal(got.TopLinks, top) {
+				t.Errorf("%s: the top links are %v, want %v", what, got.TopLinks, top)
+			}
+			if !slices.IsSortedFunc(got.TopLinks, func(a, b apiTopLink) int { return cmp.Compare(b.Clicks, a.Clicks) }) {
+				t.Errorf("%s: the top links are not in order: %v", what, got.TopLinks)
+			}
+			page := body(t, s.get("/app/analytics"+tc.query, p.cookie))
+			wantSameOnPage(t, what, page, got.apiFigures)
+			var inAnswer []string
+			for _, l := range got.TopLinks {
+				inAnswer = append(inAnswer, fmt.Sprint(l.ID, " ", cmp.Or(l.Title, l.Slug), ": ",
+					newBar(analytics.Entry{Clicks: l.Clicks, Share: l.Share}).Text))
+			}
+			if onPage := topLinksOnPage(page); !slices.Equal(onPage, inAnswer) {
+				t.Errorf("%s: the page has the top links %q, the API %q", what, onPage, inAnswer)
+			}
+		}
+	}
+
+	got, _ := overviewOf(t, "24 hours", s.api(http.MethodGet, statsPath+"?range=24h", people[0].key, ""))
+	if first, want := got.TopLinks[0], (apiTopLink{12, testBase + "/link-11", "link-11", "", 12, 12.0 / 78}); first != want {
+		t.Errorf("the first top link is %+v, want %+v", first, want)
+	}
+	if third, want := got.TopLinks[2], (apiTopLink{10, testBase + "/link-09", "link-09", "Title & 9", 10, 10.0 / 78}); third != want {
+		t.Errorf("the third top link is %+v, want %+v", third, want)
+	}
+	if got.Visitors != 12 {
+		t.Errorf("%d unique visitors, want 12: each counts once, on however many links", got.Visitors)
+	}
+}
+
+func TestOverviewWithNothingToCount(t *testing.T) {
+	s, member, key := newAPISite(t)
+	check := func(what, query string) {
+		t.Helper()
+		got, text := overviewOf(t, what, s.api(http.MethodGet, statsPath+query, key, ""))
+		for _, name := range []string{"countries", "devices", "browsers", "operating_systems", "referrers", "top_links"} {
+			if !strings.Contains(text, `"`+name+`":[]`) {
+				t.Errorf("%s: %s is not an empty list: %s", what, name, text)
+			}
+		}
+		if got.Clicks != 0 || got.Visitors != 0 || got.Bots != 0 || got.FromQR != 0 || got.Others != 0 || len(got.OverTime.Values) == 0 ||
+			slices.ContainsFunc(got.OverTime.Values, func(p apiPoint) bool { return p.Clicks != 0 }) {
+			t.Errorf("%s: got %s", what, text)
+		}
+	}
+	check("without links", "")
+	check("without links, custom", "?range=custom&from=2026-01-05&to=2026-01-05")
+	s.addLink(member, url.Values{"slug": {"sale"}, "tags": {"summer"}})
+	check("without clicks", "?range=24h")
+	s.addClicks("sale", stored{}, stored{bot: true})
+	check("a tag that no link has", "?tag=unknown")
+	check("a part of a tag", "?tag=summ")
+}
+
 func TestWrongParametersOfTheFigures(t *testing.T) {
 	s, member, key := newAPISite(t)
 	address := linksPath + "/" + s.linkID(member, url.Values{}) + "/stats"
@@ -275,6 +490,10 @@ func TestWrongParametersOfTheFigures(t *testing.T) {
 				t.Errorf("%s: %s is not named: %v", tc.query, name, fields)
 			}
 		}
+		overview := wantAPIError(t, "overview"+tc.query, s.api(http.MethodGet, statsPath+tc.query, key, ""), 422, "invalid_fields")
+		if !maps.Equal(overview, fields) {
+			t.Errorf("%s: the overview says %v, and a link %v", tc.query, overview, fields)
+		}
 		if len(fields) != len(tc.fields) {
 			t.Errorf("%s: got %v, want only %v", tc.query, fields, tc.fields)
 		}
@@ -286,7 +505,36 @@ func TestWrongParametersOfTheFigures(t *testing.T) {
 			}
 		}
 	}
-	wantAPIError(t, "unreadable query", s.api(http.MethodGet, address+"?a=%zz", key, ""), 400, "invalid_request")
+	for _, path := range []string{address, statsPath} {
+		wantAPIError(t, "unreadable query", s.api(http.MethodGet, path+"?a=%zz", key, ""), 400, "invalid_request")
+	}
+	if fields := wantAPIError(t, "a tag for one link", s.api(http.MethodGet, address+"?tag=x", key, ""), 422, "invalid_fields"); fields["tag"] == "" {
+		t.Errorf("a tag for one link: got %v", fields)
+	}
+}
+
+func TestWrongParametersOfTheOverview(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	for name, cookie := range map[string]*http.Cookie{"an admin": admin, "a user": member} {
+		key := s.newKey(cookie, keyValues("Report", "read", ""))
+		for query, want := range map[string][]string{
+			"?owner=all":                           {"owner"},
+			"?owner=":                              {"owner"},
+			"?owner=2&tag=x&range=7d":              {"owner"},
+			"?user_id=2":                           {"user_id"},
+			"?owner_id=2&everyone=true&id=1&Tag=x": {"Tag", "everyone", "id", "owner_id"},
+			"?tag=a&tag=b":                         {"tag"},
+			"?tag=a&tag=a&owner=1&range=1y&from=nope": {"from", "owner", "range", "tag"},
+			"?q=x&status=active&limit=5&cursor=nope":  {"cursor", "limit", "q", "status"},
+			"?owner=all&range=custom&from=2026-02-30": {"from", "owner", "to"},
+		} {
+			fields := wantAPIError(t, name+query, s.api(http.MethodGet, statsPath+query, key, ""), 422, "invalid_fields")
+			if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
+				t.Errorf("%s, %s: named are %q, want %q", name, query, got, want)
+			}
+		}
+	}
 }
 
 func TestQRCodeThroughTheAPI(t *testing.T) {

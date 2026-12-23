@@ -53,7 +53,7 @@ tags:
   - name: Links
     description: Create, find, change and delete your links.
   - name: Figures and QR codes
-    description: What a link's page in the dashboard shows.
+    description: What the pages of links and "Analytics" in the dashboard show.
   - name: Description
     description: This file.
 
@@ -315,33 +315,9 @@ paths:
       description: |
         The same figures as on the link's page in the dashboard. A click appears within a minute.
       parameters:
-        - name: range
-          in: query
-          description: |
-            The last 24 hours, the last 7, 30 or 90 days with today, or the days from `from` to `to`. An empty `range` is refused.
-          schema:
-            type: string
-            enum: [24h, 7d, 30d, 90d, custom]
-            default: 30d
-          example: custom
-        - name: from
-          in: query
-          description: |
-            The first day, in Penny's time zone. Required with `range=custom` and refused with any other range. Not before 2026 and
-            not in the future.
-          schema:
-            type: string
-            format: date
-          example: "2026-12-01"
-        - name: to
-          in: query
-          description: |
-            The last day, in Penny's time zone. Required with `range=custom` and refused with any other range. Not before `from`; a
-            day in the future counts as today.
-          schema:
-            type: string
-            format: date
-          example: "2026-12-07"
+        - $ref: "#/components/parameters/range"
+        - $ref: "#/components/parameters/from"
+        - $ref: "#/components/parameters/to"
       responses:
         "200":
           description: The figures.
@@ -414,6 +390,47 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /api/v1/stats:
+    get:
+      operationId: getOverview
+      tags: [Figures and QR codes]
+      summary: Get the figures of all your links together
+      description: |
+        The same figures as on the page "Analytics" in the dashboard for "My links", and the links with the most clicks. They
+        cover only the links of the key's owner, even when the owner is an admin. A click appears within a minute.
+      parameters:
+        - name: tag
+          in: query
+          description: Only links with this tag. An empty `tag` means all links. A tag that no link has gives zeros.
+          schema:
+            type: string
+          example: newsletter
+        - $ref: "#/components/parameters/range"
+        - $ref: "#/components/parameters/from"
+        - $ref: "#/components/parameters/to"
+      responses:
+        "200":
+          description: The figures.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+              examples:
+                overview:
+                  $ref: "#/components/examples/Overview"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+
   /api/openapi.yaml:
     get:
       operationId: getDescription
@@ -448,6 +465,36 @@ components:
         type: integer
         format: int64
       example: 42
+    range:
+      name: range
+      in: query
+      description: |
+        The last 24 hours, the last 7, 30 or 90 days with today, or the days from `from` to `to`. An empty `range` is refused.
+      schema:
+        type: string
+        enum: [24h, 7d, 30d, 90d, custom]
+        default: 30d
+      example: custom
+    from:
+      name: from
+      in: query
+      description: |
+        The first day, in Penny's time zone. Required with `range=custom` and refused with any other range. Not before 2026 and
+        not in the future.
+      schema:
+        type: string
+        format: date
+      example: "2026-12-01"
+    to:
+      name: to
+      in: query
+      description: |
+        The last day, in Penny's time zone. Required with `range=custom` and refused with any other range. Not before `from`; a
+        day in the future counts as today.
+      schema:
+        type: string
+        format: date
+      example: "2026-12-07"
 
   schemas:
     Link:
@@ -707,6 +754,42 @@ components:
           type: integer
           format: int64
           description: All other clicks.
+    Overview:
+      description: The figures of several links together, and those with the most clicks.
+      allOf:
+        - $ref: "#/components/schemas/Figures"
+        - type: object
+          required: [top_links]
+          properties:
+            top_links:
+              type: array
+              maxItems: 10
+              description: The 10 links with the most clicks in the range, the most first. Empty without clicks.
+              items:
+                type: object
+                required: [id, short_url, slug, title, clicks, share]
+                properties:
+                  id:
+                    type: integer
+                    format: int64
+                  short_url:
+                    type: string
+                    description: The complete short address.
+                  slug:
+                    type: string
+                    description: The last part of the short address.
+                  title:
+                    type: string
+                    description: It may be empty.
+                  clicks:
+                    type: integer
+                    format: int64
+                    description: Clicks in the range, without bots.
+                  share:
+                    type: number
+                    minimum: 0
+                    maximum: 1
+                    description: The part of all clicks, from 0 to 1.
     Breakdown:
       type: array
       description: The most clicks first. After 10 entries, the rest are added up as `Other`.
@@ -828,6 +911,37 @@ components:
           - {name: www.example.com, clicks: 40, share: 1}
         qr_clicks: 12
         other_clicks: 28
+    Overview:
+      summary: The figures of all links for two days
+      value:
+        range: custom
+        from: "2026-12-01T00:00:00+01:00"
+        to: "2026-12-03T00:00:00+01:00"
+        time_zone: Europe/Berlin
+        clicks: 40
+        unique_visitors: 31
+        bot_clicks_left_out: 3
+        clicks_over_time:
+          unit: day
+          values:
+            - {start: "2026-12-01T00:00:00+01:00", clicks: 15}
+            - {start: "2026-12-02T00:00:00+01:00", clicks: 25}
+        countries:
+          - {name: Germany, clicks: 30, share: 0.75}
+          - {name: Unknown, clicks: 10, share: 0.25}
+        devices:
+          - {name: Mobile, clicks: 40, share: 1}
+        browsers:
+          - {name: Chrome, clicks: 40, share: 1}
+        operating_systems:
+          - {name: Android, clicks: 40, share: 1}
+        referrers:
+          - {name: www.example.com, clicks: 40, share: 1}
+        qr_clicks: 12
+        other_clicks: 28
+        top_links:
+          - {id: 42, short_url: "https://links.example.com/summer", slug: summer, title: Summer sale, clicks: 30, share: 0.75}
+          - {id: 41, short_url: "https://links.example.com/offers", slug: offers, title: "", clicks: 10, share: 0.25}
 
   headers:
     RetryAfter:

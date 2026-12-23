@@ -3,8 +3,8 @@
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
 Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
-overview for admins who can stop any link, QR codes for print, links that expire, links with a password, click statistics, and an
-API for your own programs. See [docs/prd.md](docs/prd.md) for what is planned.
+overview for admins who can stop any link, QR codes for print, links that expire, links with a password, click statistics, an API
+for your own programs, and a connector for AI assistants. See [docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
 
@@ -125,6 +125,8 @@ Your own programs can create, find, change and delete links, and read their figu
    curl "$PENNY/api/v1/links" -H "Authorization: Bearer $KEY"
    ```
 
+- **Figures of all your links together**, with the 10 most clicked ones: `/api/v1/stats`. Add `?tag=newsletter` for the links with
+  one tag, or `?range=7d` for another time than the last 30 days.
 - **Everything else** is in the OpenAPI description at `/api/openapi.yaml`, which opens without a key. Many API tools can load it.
   It names the server `https://links.example.com`: replace that with the address of your Penny.
 - **What a key reaches**: only the links of the person who created it, even if that person is an admin. A key can be limited to
@@ -137,6 +139,147 @@ Your own programs can create, find, change and delete links, and read their figu
   says how many seconds to wait. To choose another number, set `API_RATE_LIMIT` in `.env` and run
   `docker compose up -d` again. `docker compose restart` would keep the old number.
 - **Behind a CDN**: see [docs/deployment.md](docs/deployment.md#cdn-settings-to-check) for the settings that the API needs.
+
+## AI assistants
+
+An AI assistant on your computer, such as Claude Desktop or Claude Code, can create links with UTM fields for you and tell you how
+your links do. It starts Penny's connector, `penny mcp`, which talks to the API of your Penny. The connector is the same program as
+the server, built as one file for your computer. It needs no Docker or database to run.
+
+### Build the connector
+
+You need Docker and a copy of this repository. Run the command for your system in the folder of the repository. It takes a few
+minutes and puts one file into `bin`.
+
+Windows, in PowerShell:
+
+```powershell
+docker run --rm -v "${PWD}:/src" -w /src -e CGO_ENABLED=0 -e GOOS=windows -e GOARCH=amd64 golang:1.27 go build -buildvcs=false -trimpath -o bin/penny.exe ./cmd/penny
+```
+
+macOS:
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 -e GOOS=darwin -e GOARCH=arm64 golang:1.27 go build -buildvcs=false -trimpath -o bin/penny ./cmd/penny
+```
+
+Linux:
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 golang:1.27 go build -buildvcs=false -trimpath -o bin/penny ./cmd/penny
+```
+
+- **Another processor**: use `GOARCH=arm64` for Windows or Linux on ARM, and `GOARCH=amd64` for a Mac with an Intel processor.
+- **For someone else**: the file holds no key and no address, so you can give it to others. macOS and Windows may warn about a file
+  that someone else sent, because it is not signed. Open one only if you trust the sender.
+
+### Connect an assistant
+
+1. In Penny, open "Settings" and choose "Create API key". Choose "Read and write" if the assistant should create links. For figures
+   and lists, "Read" is enough. Copy the key.
+2. Tell the assistant how to start the connector. `PENNY_URL` is the address of your Penny, and `PENNY_API_KEY` is the key.
+
+   **Claude Desktop and many others** read a file like this. Give the full path to the file that you built. On Windows, write `\\`
+   for each `\` in it, as in `C:\\Tools\\penny.exe`.
+
+   ```json
+   {
+     "mcpServers": {
+       "penny": {
+         "command": "/full/path/to/penny",
+         "args": ["mcp"],
+         "env": {
+           "PENNY_URL": "https://links.example.com",
+           "PENNY_API_KEY": "your key"
+         }
+       }
+     }
+   }
+   ```
+
+   If the file already has `mcpServers`, add only the part `penny` to it. Claude Desktop keeps the file here, and "Edit Config" in
+   its developer settings opens it:
+
+   | System | File |
+   | --- | --- |
+   | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+   | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+   | Linux | `~/.config/Claude/claude_desktop_config.json` |
+
+   Then quit Claude Desktop completely and start it again.
+
+   **Claude Code** has a command for it. A key that you type into a command ends up in your shell's history, so read it into a
+   variable first. Run this line, paste the key and press Enter:
+
+   ```sh
+   read -r KEY
+   ```
+
+   In PowerShell, the line is `$KEY = Read-Host`. Then, in the same window:
+
+   ```sh
+   claude mcp add penny -e PENNY_URL=https://links.example.com -e "PENNY_API_KEY=$KEY" -s user -- /full/path/to/penny mcp
+   ```
+
+3. Ask for a first link.
+
+### What you can ask
+
+- "Make a link to https://www.example.com/sale for our summer sale. It goes into an Instagram story."
+- "Make the same link for the newsletter and for a poster, and let them end on 31 August at 6 in the evening."
+- "Which links with the tag newsletter are still active?"
+- "How did the newsletter links do in November, and which was the best?"
+- "Which countries and devices do the clicks on the poster link come from?"
+
+The assistant works out the UTM fields from what you say, and shows you which ones it used. You can also name them yourself. If it
+is not clear what a link is for, it should ask. It sees the same figures as the dashboard, for one link or for all your own links
+together.
+
+Everything else is done in the dashboard: changing, disabling and deleting links, link passwords, fallback addresses and QR codes.
+That is also where you correct a wrong UTM field.
+
+### Keep control
+
+- **The key is in plain text** in the settings file of the assistant. Claude Code keeps it in `.claude.json` in your home folder.
+  Do not share this file or put it into a repository.
+- **A key for each assistant**: then you can revoke one without stopping the others. Choose "Read" where that is enough.
+- **Let the assistant ask** before it creates a link. Most assistants can always allow single tools: do that only for those that
+  read. Nothing can change or delete a link through the connector, but a short address that was used once is never free again.
+- **What the assistant sees**: links, with titles and destinations, and their figures go to the assistant and to the company that
+  provides it. The connector reaches only the links of the person who created the key, even if that person is an admin.
+
+### If it does not work
+
+If the connector does not start, it says why. Claude Desktop writes this to `mcp-server-penny.log` in its folder for logs.
+
+`penny mcp` is not for typing into. If you start it yourself in a terminal, it complains about the two missing settings, which
+shows that the file runs. With both set, it says nothing and only waits for an assistant, until you stop it with Ctrl+C.
+
+- **The assistant cannot find or start the file**: check that the path is complete, and that the file was built for your system and
+  processor.
+- **`PENNY_URL is required`** or **`PENNY_API_KEY is required`**: the setting is missing under `env`, or its name is misspelled.
+- **`PENNY_URL must be the https address of your Penny without a path`**: enter only `https://` and the domain, without `/app` or
+  anything else after it.
+- **`PENNY_URL must start with https://`**: `http://` works only for a Penny on the same computer, such as `http://localhost:8080`.
+  In a home or office network, Penny needs HTTPS too.
+- **`PENNY_API_KEY is not a complete Penny key`**: copy the whole key, with `penny_` at the start. If you no longer have it, create
+  a new one.
+
+If the assistant starts but a request fails, it tells you the reason:
+
+- **Penny did not accept the key**: look under "Settings" in Penny whether the key is still there and not expired. If in doubt,
+  create a new one.
+- **The key may only read**: create one with "Read and write".
+- **Penny could not be reached**: open the address in your browser. An error such as 502 there means that Penny is stopped behind its
+  HTTPS proxy or CDN. If the page works, a firewall may be stopping the connector. The connector always connects directly and
+  ignores `HTTPS_PROXY`, so you cannot use it on a network that requires a proxy.
+- **The certificate is not valid**: your browser usually warns about it too. Correct it on the server. The connector accepts no
+  invalid one.
+- **Something other than Penny answered**: check the address for a redirect, such as one from `www`. A CDN may also be asking
+  programs to prove that they are a browser. See [docs/deployment.md](docs/deployment.md#cdn-settings-to-check).
+- **It is not known whether the link was created**: look in the dashboard before you try again. If this happens every time, Penny may
+  be stopped behind its HTTPS proxy or CDN. Open the address in your browser to see.
+- **Too many requests**: wait as long as it says. The limit is that of the [API](#api), and counts for each key.
 
 ## Development
 
