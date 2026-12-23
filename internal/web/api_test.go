@@ -155,34 +155,6 @@ func TestKeysThatDoNotWork(t *testing.T) {
 	wantRedirect(t, "a key in the dashboard", s.do(r), "/login?next=%2Fapp")
 }
 
-// A route of the API that does not ask for a key, or for the right to write,
-// must not go unnoticed.
-func TestEveryAPIRouteAsksForAKey(t *testing.T) {
-	s, admin := newReadySite(t, testBase)
-	reading := s.newKey(admin, keyValues("Reader", "read", ""))
-	found := 0
-	for _, r := range s.engine.Routes() {
-		if !strings.HasPrefix(r.Path, "/api/v1") {
-			continue
-		}
-		found++
-		what, path := r.Method+" "+r.Path, strings.ReplaceAll(r.Path, ":id", "1")
-		wantAPIError(t, what+" without a key", s.api(r.Method, path, "", oneLink), 401, "invalid_key")
-		req := s.apiRequest(r.Method, path, "", oneLink)
-		req.AddCookie(admin)
-		wantAPIError(t, what+" with a session", s.do(req), 401, "invalid_key")
-		if r.Method != http.MethodGet {
-			wantAPIError(t, what+" with a key that may only read", s.api(r.Method, path, reading, oneLink), 403, "read_only_key")
-		}
-	}
-	if found == 0 {
-		t.Error("the API has no routes")
-	}
-	if n := s.count("SELECT count(*) FROM links"); n != 0 {
-		t.Errorf("%d links were created", n)
-	}
-}
-
 func TestReadOnlyKeysChangeNothing(t *testing.T) {
 	s, admin := newReadySite(t, testBase)
 	key := s.newKey(admin, keyValues("Reader", "read", ""))

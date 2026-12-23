@@ -135,12 +135,12 @@ user's link, and compare the answers with those for an ID that does not exist.
 
 ### Tests
 
-- [ ] T034 [P] [US4] Test in `internal/web/api_access_test.go`: a table of every route under `/api/v1`, which fails when `s.engine.Routes()` has one that is missing from it; for each, with an admin's key and with a user's key, another person's link gives the same status and body as ID 999999, also with a body or query that is wrong, and nothing changes; each route without a valid key gives 401, and each changing route gives 403 with a read-only key; listing with an admin's key gives only the admin's own, and after a user is removed also the moved links; a key in `Authorization` opens nothing under `/app`; a session cookie alone is refused by every route; a user who became admin, or the other way round, reaches the same links as before
-- [ ] T035 [P] [US4] Test in `internal/analytics/access_test.go` that an admin with `OwnLinksOnly` gets `users.ErrNotFound` from `OfLink` for another person's link, and only their own figures from `Overview` with any owner filter
+- [X] T034 [P] [US4] Test in `internal/web/api_access_test.go`: a table of every route under `/api/v1`, which fails when `s.engine.Routes()` has one that is missing from it; for each, with an admin's key and with a user's key, another person's link gives the same status and body as ID 999999, also with a body or query that is wrong, and nothing changes; each route without a valid key gives 401, and each changing route gives 403 with a read-only key; listing with an admin's key gives only the admin's own, and after a user is removed also the moved links; a key in `Authorization` opens nothing under `/app`; a session cookie alone is refused by every route; a user who became admin, or the other way round, reaches the same links as before
+- [X] T035 [P] [US4] Test in `internal/analytics/access_test.go` that an admin with `OwnLinksOnly` gets `users.ErrNotFound` from `OfLink` for another person's link, and only their own figures from `Overview` with any owner filter
 
 ### Implementation
 
-- [ ] T036 [US4] Make T034 and T035 pass, fixing in `internal/links/`, `internal/analytics/` or `internal/web/api_links.go` whatever they find. The limit stays in the services, not in the handlers (FR-014, FR-015, SC-002; needs T033, T034, T035)
+- [X] T036 [US4] Make T034 and T035 pass, fixing in `internal/links/`, `internal/analytics/` or `internal/web/api_links.go` whatever they find. The limit stays in the services, not in the handlers (FR-014, FR-015, SC-002; needs T033, T034, T035)
 
 **Checkpoint**: A leaked key never exposes anyone else's links.
 
