@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -34,69 +35,106 @@ type Input struct {
 	RemovePassword bool
 }
 
-// hashPassword returns the hash of a new password, or nil if none was typed.
+// patch is the same as fields that were sent: all of them except the slug and an
+// empty password.
+func (in Input) patch() Patch {
+	tags := strings.Split(in.Tags, ",")
+	p := Patch{
+		Destination: &in.Destination, Title: &in.Title, Tags: &tags, Fallback: &in.Fallback,
+		UTMSource: &in.UTM.Source, UTMMedium: &in.UTM.Medium, UTMCampaign: &in.UTM.Campaign,
+		UTMTerm: &in.UTM.Term, UTMContent: &in.UTM.Content,
+		SetExpiry: true, typedExpiry: &in.Expires, RemovePassword: in.RemovePassword,
+	}
+	if in.Password != "" {
+		p.Password = &in.Password
+	}
+	return p
+}
+
+// hashPassword returns the hash of a new password, or nil if there is none.
 // It runs before any transaction, since hashing takes a while.
-func (s *Service) hashPassword(ctx context.Context, in Input) (*string, error) {
-	if in.Password == "" {
+func (s *Service) hashPassword(ctx context.Context, password *string) (*string, error) {
+	if password == nil {
 		return nil, nil
 	}
-	hash, err := s.hasher.Hash(ctx, in.Password)
+	hash, err := s.hasher.Hash(ctx, *password)
 	if err != nil {
 		return nil, err
 	}
 	return &hash, nil
 }
 
-const pastExpiry = "Choose a time in the future."
+const (
+	pastExpiry = "Choose a time in the future."
+	// A year above 9999 cannot be written as JSON.
+	farExpiry = "Choose a time before the year 10000."
+)
 
-// clean checks the input, apart from the slug, and returns it as it is stored.
-func (s *Service) clean(in Input) (Link, users.FieldErrors) {
+// check holds the rules that forms and programs share. It looks only at the
+// fields that were sent, and returns them as they are stored. Whether an expiry
+// may lie in the past depends on the stored one.
+func (s *Service) check(p Patch) (Patch, users.FieldErrors) {
 	problems := users.FieldErrors{}
-	link := Link{Destination: strings.TrimSpace(in.Destination), Title: strings.TrimSpace(in.Title)}
-
-	if text := destination.Check(link.Destination, s.ownHost); text != "" {
-		problems["destination"] = text
-	}
-	if text := textProblem(link.Title); text != "" {
-		problems["title"] = text
-	}
-
-	var text string
-	if link.Tags, text = cleanTags(in.Tags); text != "" {
-		problems["tags"] = text
-	}
-
-	link.UTM = destination.UTM{
-		Source: strings.TrimSpace(in.UTM.Source), Medium: strings.TrimSpace(in.UTM.Medium),
-		Campaign: strings.TrimSpace(in.UTM.Campaign), Term: strings.TrimSpace(in.UTM.Term),
-		Content: strings.TrimSpace(in.UTM.Content),
-	}
-	for _, p := range link.UTM.Params() {
-		if text := textProblem(p.Value); text != "" {
-			problems[p.Name] = text
+	address := func(text string) string { return destination.Check(text, s.ownHost) }
+	for _, f := range []struct {
+		name    string
+		sent    **string
+		problem func(string) string
+	}{
+		{"destination", &p.Destination, address}, {"title", &p.Title, textProblem},
+		{"utm_source", &p.UTMSource, textProblem}, {"utm_medium", &p.UTMMedium, textProblem},
+		{"utm_campaign", &p.UTMCampaign, textProblem}, {"utm_term", &p.UTMTerm, textProblem},
+		{"utm_content", &p.UTMContent, textProblem},
+		// A fallback address follows the rules of a destination. It is kept even
+		// without an expiry, so that removing one for a while does not lose it.
+		{"fallback_url", &p.Fallback, func(text string) string {
+			if text == "" {
+				return ""
+			}
+			return address(text)
+		}},
+	} {
+		if *f.sent == nil {
+			continue
+		}
+		text := strings.TrimSpace(**f.sent)
+		*f.sent = &text
+		if problem := f.problem(text); problem != "" {
+			problems[f.name] = problem
 		}
 	}
 
-	if link.ExpiresAt, text = readExpiry(in.Expires, s.zone); text != "" {
-		problems["expires_at"] = text
-	}
-	// A fallback address follows the rules of a destination. It is kept even
-	// without an expiry, so that removing one for a while does not lose it.
-	if link.FallbackURL = strings.TrimSpace(in.Fallback); link.FallbackURL != "" {
-		if text := destination.Check(link.FallbackURL, s.ownHost); text != "" {
-			problems["fallback_url"] = text
+	if p.Tags != nil {
+		tags, problem := cleanTags(*p.Tags)
+		p.Tags = &tags
+		if problem != "" {
+			problems["tags"] = problem
 		}
 	}
+
+	if p.typedExpiry != nil {
+		var problem string
+		if p.ExpiresAt, problem = readExpiry(*p.typedExpiry, s.zone); problem != "" {
+			problems["expires_at"] = problem
+		}
+	}
+	if p.SetExpiry && p.ExpiresAt != nil {
+		toTheMinute := p.ExpiresAt.Truncate(time.Minute).UTC()
+		p.ExpiresAt = &toTheMinute
+		if toTheMinute.Year() > 9999 { // the year in UTC
+			problems["expires_at"] = farExpiry
+		}
+	}
+
 	switch {
-	case in.Password != "" && in.RemovePassword:
+	case p.Password != nil && p.RemovePassword:
 		problems["password"] = "Either enter a new password or remove the current one, not both."
-	case in.Password != "":
-		if text := passwordProblem(in.Password); text != "" {
+	case p.Password != nil:
+		if text := passwordProblem(*p.Password); text != "" {
 			problems["password"] = text
 		}
 	}
-	link.HasPassword = in.Password != ""
-	return link, problems
+	return p, problems
 }
 
 // cleanReason checks why an admin holds a link, with the rules of a title, and
@@ -106,12 +144,16 @@ func cleanReason(typed string) (reason, problem string) {
 	return reason, textProblem(reason)
 }
 
-func cleanTags(typed string) (tags []string, problem string) {
-	tags = []string{}             // stored as an empty list, not as nothing
-	if !utf8.ValidString(typed) { // changing to lowercase would hide it
+func cleanTags(list []string) (tags []string, problem string) {
+	tags = []string{} // stored as an empty list, not as nothing
+	// Changing to lowercase would hide invalid text.
+	if slices.ContainsFunc(list, func(tag string) bool { return !utf8.ValidString(tag) }) {
 		return tags, badCharacters
 	}
-	for tag := range strings.SplitSeq(typed, ",") {
+	for _, tag := range list {
+		if strings.Contains(tag, ",") { // the forms separate tags by commas
+			return tags, "Do not use a comma within a tag."
+		}
 		tag = cleanTag(tag)
 		if tag == "" || slices.Contains(tags, tag) {
 			continue

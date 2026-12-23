@@ -42,9 +42,12 @@ func startWithPeople(t *testing.T) *Service {
 	return s
 }
 
-// Whatever a user asks for, the overview and its file are exactly those of
-// their own links.
-func TestUsersGetOnlyTheirOwnFigures(t *testing.T) {
+// adminsKey is the admin as an API key lets them act.
+var adminsKey = users.User{ID: admin.ID, Name: "The admin's key", Role: users.RoleAdmin, OwnLinksOnly: true}
+
+// Whatever a user or an admin's key asks for, the overview and its file are
+// exactly those of their own links.
+func TestUsersAndKeysGetOnlyTheirOwnFigures(t *testing.T) {
 	s := startWithPeople(t)
 	for _, tc := range []struct {
 		who     users.User
@@ -55,6 +58,7 @@ func TestUsersGetOnlyTheirOwnFigures(t *testing.T) {
 	}{
 		{ali, "link-1 3, link-2 1", 2, "Germany 4", "12-21 link-1 1/1, 12-22 link-1 2/2, 12-22 link-2 1/1"},
 		{sara, "link-4 2", 1, "France 2", "12-22 link-4 2/2"},
+		{adminsKey, "link-5 1", 1, "Austria 1", "12-22 link-5 1/1"},
 	} {
 		for _, tag := range []string{"", "summer"} {
 			own, ownFile := s.overview(t, tc.who, links.Filter{Tag: tag}, Range{}), s.overviewFile(t, tc.who, links.Filter{Tag: tag}, Range{})
@@ -106,14 +110,18 @@ func TestAdminsChooseWhoseFigures(t *testing.T) {
 	}
 }
 
-// An admin gets what the owner gets. For everyone else, the link does not exist.
+// An admin gets what the owner gets. For everyone else, and for an admin's key,
+// the link does not exist.
 func TestFiguresAndFileOfSomeoneElsesLink(t *testing.T) {
 	s := startWithPeople(t)
 	for _, tc := range []struct {
 		link          int64
 		owner, nobody users.User
 		clicks        int64
-	}{{1, ali, sara, 3}, {4, sara, ali, 2}, {5, admin, ali, 1}} {
+	}{
+		{1, ali, sara, 3}, {4, sara, ali, 2}, {5, admin, ali, 1},
+		{1, ali, adminsKey, 3}, {4, sara, adminsKey, 2}, {5, adminsKey, ali, 1},
+	} {
 		own, err := s.OfLink(t.Context(), tc.owner, tc.link, Range{})
 		if err != nil || own.Clicks != tc.clicks {
 			t.Fatalf("link %d: %d clicks, %v", tc.link, own.Clicks, err)
@@ -160,7 +168,7 @@ func TestClicksMoveWithTheLinksOfARemovedUser(t *testing.T) {
 	everyones, everyonesFile := s.overview(t, admin, all, Range{}), lines(t, s.overviewFile(t, admin, all, Range{}))
 	saras := s.overview(t, sara, links.Filter{}, Range{})
 
-	if err := users.NewService(s.pool).RemoveUser(t.Context(), admin, ali.ID); err != nil {
+	if err := users.NewService(s.pool, time.UTC).RemoveUser(t.Context(), admin, ali.ID); err != nil {
 		t.Fatal(err)
 	}
 

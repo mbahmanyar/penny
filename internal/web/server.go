@@ -3,6 +3,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"html/template"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"penny/internal/analytics"
+	"penny/internal/attempts"
 	"penny/internal/config"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -35,6 +37,9 @@ type Options struct {
 	Ping     func(context.Context) error
 	Log      *slog.Logger
 	Proxy    config.Proxy
+	// APIRateLimit is how many requests each API key may make in a minute. 0
+	// means the default of 120.
+	APIRateLimit int
 	// AccentColor and LogoPath fit Penny to a brand. Both may be empty.
 	AccentColor, LogoPath string
 }
@@ -56,6 +61,8 @@ type Server struct {
 	assets      *assets
 	pages       map[string]*template.Template
 	proxy       config.Proxy
+	apiLimit    int
+	apiRequests *attempts.Limiter // counts per API key
 	warnOnce    sync.Once
 }
 
@@ -66,6 +73,7 @@ func New(o Options) (*Server, error) {
 		users: o.Users, links: o.Links, recorder: o.Recorder, analytics: o.Analytics,
 		root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
+		apiLimit:    cmp.Or(o.APIRateLimit, 120), apiRequests: attempts.New(time.Minute, time.Now),
 	}
 	if s.zone == nil {
 		s.zone = time.UTC
@@ -145,6 +153,10 @@ func (s *Server) routes() {
 	app.GET("/settings", s.settings)
 	app.POST("/settings/password", s.changePassword)
 	app.POST("/settings/logout-everywhere", s.logOutEverywhere)
+	app.GET("/settings/keys/new", s.newKeyForm)
+	app.POST("/settings/keys", s.createKey)
+	app.GET("/settings/keys/:id/revoke", s.revokeKeyForm)
+	app.POST("/settings/keys/:id/revoke", s.revokeKey)
 
 	app.GET("/users", s.listUsers)
 	app.POST("/users", s.addUser)
@@ -156,6 +168,19 @@ func (s *Server) routes() {
 	app.POST("/users/:id/reactivate", s.reactivateUser)
 	app.GET("/users/:id/remove", s.removeUserForm)
 	app.POST("/users/:id/remove", s.removeUser)
+
+	e.GET(openAPIPath, s.apiDescription)
+	// Every other route of the API belongs to this group, which asks for a key.
+	// One that changes something also needs requireWrite. All of them must be in
+	// openapi.yaml.
+	api := e.Group("/api/v1", s.requireKey)
+	api.POST("/links", s.requireWrite, s.apiCreateLink)
+	api.GET("/links", s.apiListLinks)
+	api.GET("/links/:id", s.apiGetLink)
+	api.PATCH("/links/:id", s.requireWrite, s.apiChangeLink)
+	api.DELETE("/links/:id", s.requireWrite, s.apiDeleteLink)
+	api.GET("/links/:id/stats", s.apiLinkStats)
+	api.GET("/links/:id/qr", s.apiLinkQR)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.engine.ServeHTTP(w, r) }

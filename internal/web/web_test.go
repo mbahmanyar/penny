@@ -51,11 +51,21 @@ func newSiteOn(t *testing.T, base string, pool *pgxpool.Pool) *site {
 // newSiteIn starts Penny with an instance time zone.
 func newSiteIn(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Location) *site {
 	t.Helper()
+	return newSiteWith(t, base, pool, zone, plenty)
+}
+
+// plenty is a limit on requests that no test reaches by accident: many of them
+// send far more with one key than a program normally may.
+const plenty = 1_000_000
+
+// newSiteWith also sets how many requests a key may make in a minute.
+func newSiteWith(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Location, apiRateLimit int) *site {
+	t.Helper()
 	baseURL, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := users.NewService(pool)
+	service := users.NewService(pool, zone)
 	token, err := service.PrepareSetup(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +76,8 @@ func newSiteIn(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Locatio
 	t.Cleanup(func() { stopRecorder(recorder) })
 	linkService := links.NewService(pool, baseURL.Hostname(), zone)
 	server, err := New(Options{BaseURL: baseURL, Users: service, Links: linkService, Recorder: recorder,
-		Analytics: analytics.NewService(pool, linkService, zone), TimeZone: zone, Ping: pool.Ping, Log: log})
+		Analytics: analytics.NewService(pool, linkService, zone), TimeZone: zone, Ping: pool.Ping, Log: log,
+		APIRateLimit: apiRateLimit})
 	if err != nil {
 		t.Fatal(err)
 	}

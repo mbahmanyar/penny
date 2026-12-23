@@ -18,6 +18,7 @@ services:
       BRAND_LOGO_PATH: ${BRAND_LOGO_PATH:-}
       ROOT_REDIRECT_URL: ${ROOT_REDIRECT_URL:-}
       TIMEZONE: ${TIMEZONE:-}
+      API_RATE_LIMIT: ${API_RATE_LIMIT:-}
     volumes:
       - ${BRAND_DIR:-./brand}:/brand:ro
     ports:

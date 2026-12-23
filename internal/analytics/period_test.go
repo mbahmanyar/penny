@@ -208,3 +208,16 @@ func TestHoursAcrossAClockChange(t *testing.T) {
 		}
 	}
 }
+
+func TestKnownRange(t *testing.T) {
+	for _, name := range []string{"24h", "7d", "30d", "90d", "custom"} {
+		if !KnownRange(name) {
+			t.Errorf("%q is a range", name)
+		}
+	}
+	for _, name := range []string{"", "1d", "7D", " 7d", "365d", "Custom", "anything"} {
+		if KnownRange(name) {
+			t.Errorf("%q is not a range", name)
+		}
+	}
+}

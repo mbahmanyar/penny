@@ -165,8 +165,8 @@ Allow only those ranges in the firewall here too.
 
 - **Caching**: off for everything except `/static`. A cached page could show old data, or someone else's. A short link that the
   CDN answers from its cache never reaches Penny, so its clicks are not counted and a new destination has no effect. Penny tells
-  CDNs not to cache, so add no rule that overrides this.
-- **Browser challenges**: off for short links. They break link previews and programs.
+  CDNs not to cache, so add no rule that overrides this. Never cache `/api/`: its answers belong to one key.
+- **Browser challenges**: off for short links and for `/api/`. They break link previews and programs, which cannot solve them.
 - **HTTPS to the server**: on, with the certificate checked. Cloudflare calls this "Full (strict)".
 
 ## Visitors' countries
@@ -198,14 +198,16 @@ times are entered and shown in it, days and hours in the click figures begin by 
 
 Changing it later does not move existing expiries: they stay at the same moment and are shown in the new time zone. Past clicks
 keep their moment too, but are grouped into the new days and hours. So the figures of a day can differ from what you saw before,
-and unique visitors of earlier days may change slightly.
+and unique visitors of earlier days may change slightly. The last day of an API key also ends in this time zone, so a change moves
+the moment when the key stops working.
 
 ## Changing the domain
 
 QR codes contain the domain. Choose the domain before printing anything, because a printed code leads there for as long as the
 paper exists.
 
-Set `BASE_URL` to the new address and start Penny again. New short addresses use it, and everyone has to log in once more.
+Set `BASE_URL` to the new address and run `docker compose up -d` again, or deploy again on Dokploy. `docker compose restart` would
+keep the old address. New short addresses use the new one, and everyone has to log in once more.
 
 Links on the old domain keep working as long as it still points to the server, so keep it registered and leave it in your proxy and
 CDN. This matters most for anything printed. The dashboard does not open on the old domain.

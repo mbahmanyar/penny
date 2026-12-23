@@ -77,7 +77,7 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 		return err
 	}
 
-	service := users.NewService(pool)
+	service := users.NewService(pool, cfg.TimeZone)
 	setupToken, err := service.PrepareSetup(ctx)
 	if err != nil {
 		return err
@@ -94,7 +94,7 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 		BaseURL: cfg.BaseURL, Users: service, Links: linkService, Recorder: recorder,
 		Analytics:    analytics.NewService(pool, linkService, cfg.TimeZone),
 		RootRedirect: cfg.RootRedirect, TimeZone: cfg.TimeZone, Ping: pool.Ping, Log: logger,
-		Proxy: cfg.Proxy, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
+		Proxy: cfg.Proxy, APIRateLimit: cfg.APIRateLimit, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
 	})
 	if err != nil {
 		return err

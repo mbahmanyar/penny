@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"penny/internal/db/dbtest"
 )
@@ -22,7 +23,7 @@ func prepare(t *testing.T, s *Service) string {
 }
 
 func TestSetupNeedsTheToken(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	if _, err := s.Setup(t.Context(), setupInput("")); err == nil {
 		t.Error("setup worked before a token existed")
 	}
@@ -40,7 +41,7 @@ func TestSetupNeedsTheToken(t *testing.T) {
 }
 
 func TestSetupCreatesTheAdminAndSignsIn(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	session, err := s.Setup(t.Context(), setupInput(prepare(t, s)))
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +60,7 @@ func TestSetupCreatesTheAdminAndSignsIn(t *testing.T) {
 }
 
 func TestSetupReportsEveryField(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	_, err := s.Setup(t.Context(), SetupInput{Token: prepare(t, s), Email: "nope", Password: "short"})
 	var fields FieldErrors
 	if !errors.As(err, &fields) || len(fields) != 3 {
@@ -68,7 +69,7 @@ func TestSetupReportsEveryField(t *testing.T) {
 }
 
 func TestSetupTwiceAtOnceCreatesOneAdmin(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	token := prepare(t, s)
 	errs := make([]error, 6)
 	var wg sync.WaitGroup
@@ -95,8 +96,8 @@ func TestSetupTwiceAtOnceCreatesOneAdmin(t *testing.T) {
 
 func TestRestartReplacesTheSetupToken(t *testing.T) {
 	pool := dbtest.Pool(t)
-	old := prepare(t, NewService(pool))
-	restarted := NewService(pool)
+	old := prepare(t, NewService(pool, time.UTC))
+	restarted := NewService(pool, time.UTC)
 	current := prepare(t, restarted)
 	if _, err := restarted.Setup(t.Context(), setupInput(old)); err == nil {
 		t.Error("the old token still works")
@@ -108,7 +109,7 @@ func TestRestartReplacesTheSetupToken(t *testing.T) {
 
 func TestSetupIsClosedForGood(t *testing.T) {
 	pool := dbtest.Pool(t)
-	s := NewService(pool)
+	s := NewService(pool, time.UTC)
 	token := prepare(t, s)
 	if needed, err := s.NeedsSetup(t.Context()); !needed || err != nil {
 		t.Errorf("before: %v, %v", needed, err)
@@ -116,7 +117,7 @@ func TestSetupIsClosedForGood(t *testing.T) {
 	if _, err := s.Setup(t.Context(), setupInput(token)); err != nil {
 		t.Fatal(err)
 	}
-	for name, service := range map[string]*Service{"same": s, "restarted": NewService(pool)} {
+	for name, service := range map[string]*Service{"same": s, "restarted": NewService(pool, time.UTC)} {
 		if needed, err := service.NeedsSetup(t.Context()); needed || err != nil {
 			t.Errorf("%s: still needs setup (%v)", name, err)
 		}

@@ -29,6 +29,8 @@ type Config struct {
 	RootRedirect string
 	// TimeZone is the instance time zone, in which people enter and read times.
 	TimeZone *time.Location
+	// APIRateLimit is how many requests each API key may make in a minute.
+	APIRateLimit int
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
@@ -93,6 +95,15 @@ func Load(getenv func(string) string) (Config, error) {
 			cfg.TimeZone = zone
 		} else {
 			problem("TIMEZONE", "must be a time zone name such as Europe/Berlin or UTC")
+		}
+	}
+
+	cfg.APIRateLimit = 120
+	if v := getenv("API_RATE_LIMIT"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
+			cfg.APIRateLimit = n
+		} else {
+			problem("API_RATE_LIMIT", "must be a whole number from 1 up, for example 120")
 		}
 	}
 

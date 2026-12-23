@@ -1,0 +1,11 @@
+{{define "content"}}
+<div class="card">
+  <h1>Revoke this API key?</h1>
+  <p class="wrap"><strong>{{.Data.Name}}</strong><br><span class="muted">Ends in <code>{{.Data.Last4}}</code></span></p>
+  <p>Programs that use this key lose access at once. This cannot be undone.</p>
+  <div class="actions">
+    <form method="post" action="/app/settings/keys/{{.Data.ID}}/revoke"><button class="button danger" type="submit">Revoke key</button></form>
+    <a class="button plain" href="/app/settings">Cancel</a>
+  </div>
+</div>
+{{end}}

@@ -67,6 +67,13 @@ func (f form) Moment(name, label, hint string) field {
 	return out
 }
 
+// Day is an optional date.
+func (f form) Day(name, label, hint string) field {
+	out := f.Optional(name, label, hint)
+	out.Type = "date"
+	return out
+}
+
 // Suggest is Optional with a list of suggestions.
 func (f form) Suggest(name, label, hint, list string) field {
 	out := f.Optional(name, label, hint)
@@ -128,8 +135,13 @@ func (s *Server) render(c *gin.Context, status int, page string, v view) {
 	c.Data(status, "text/html; charset=utf-8", body.Bytes())
 }
 
-// errorPage ends the request with a short explanation.
+// errorPage ends the request with a short explanation. Under /api/, it is an
+// error for programs instead.
 func (s *Server) errorPage(c *gin.Context, status int, title, text string) {
+	if isAPI(c) {
+		s.apiError(c, apiCodeFor(status), nil)
+		return
+	}
 	c.Abort()
 	s.render(c, status, "error.html", view{Title: title, Narrow: true, Data: text})
 }
@@ -146,6 +158,10 @@ func (s *Server) visitorPage(c *gin.Context, status int, title, text string) {
 
 // unknownPage answers for addresses that are neither a page nor a short link.
 func (s *Server) unknownPage(c *gin.Context) {
+	if isAPI(c) {
+		s.apiError(c, codeNotFound, nil)
+		return
+	}
 	s.visitorPage(c, http.StatusNotFound, "Page not found", "There is nothing at this address. Check it for typing mistakes.")
 }
 

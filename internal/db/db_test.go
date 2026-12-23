@@ -414,3 +414,134 @@ func TestClickConstraints(t *testing.T) {
 		t.Error("a link with clicks was deleted")
 	}
 }
+
+func TestAPIKeysArriveInAnExistingDatabase(t *testing.T) {
+	pool := dbtest.Empty(t)
+	files := fstest.MapFS{}
+	for _, name := range []string{"0001_foundation.up.sql", "0002_links.up.sql", "0003_expiry_password.up.sql",
+		"0004_link_holds.up.sql", "0005_clicks.up.sql"} {
+		data, err := os.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	if err := db.MigrateFrom(pool, files); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"INSERT INTO users (email, name, role, password_hash) VALUES ('a@example.com', 'A', 'admin', 'x')",
+		"INSERT INTO users (email, name, role, deactivated_at) VALUES ('b@example.com', 'B', 'user', now())",
+		"INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('\\x01', 1, now() + interval '1 day')",
+		"INSERT INTO links (user_id, slug, destination, tags, click_count) VALUES (1, 'old', 'https://example.com', '{spring}', 1)",
+		"INSERT INTO links (user_id, slug, destination, deleted_at) VALUES (2, 'gone', 'https://example.com', now())",
+		`INSERT INTO clicks (id, link_id, ts, country, device, os, browser, referrer_domain, is_qr, is_bot, visitor_hash)
+			VALUES (gen_random_uuid(), 1, now(), 'DE', 'mobile', 'Android', 'Chrome', '', false, false, decode(repeat('00', 16), 'hex'))`,
+	} {
+		if _, err := pool.Exec(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const rows = `SELECT concat_ws(' ',
+		(SELECT string_agg(to_jsonb(u)::text, ' ' ORDER BY id) FROM users u),
+		(SELECT string_agg(to_jsonb(s)::text, ' ' ORDER BY token_hash) FROM sessions s),
+		(SELECT string_agg(to_jsonb(l)::text, ' ' ORDER BY id) FROM links l),
+		(SELECT string_agg(to_jsonb(c)::text, ' ' ORDER BY id) FROM clicks c))`
+	var before, after string
+	if err := pool.QueryRow(t.Context(), rows).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(t.Context(), rows).Scan(&after); err != nil || after != before {
+		t.Errorf("the existing rows changed, %v; before and after:\n%s\n%s", err, before, after)
+	}
+	var none int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM api_keys").Scan(&none); err != nil || none != 0 {
+		t.Errorf("%d keys, %v", none, err)
+	}
+}
+
+func TestAPIKeyConstraints(t *testing.T) {
+	pool := dbtest.Pool(t)
+	exec := func(query string, args ...any) error {
+		_, err := pool.Exec(t.Context(), query, args...)
+		return err
+	}
+	for _, query := range []string{
+		"INSERT INTO users (email, name, role) VALUES ('a@example.com', 'A', 'user')",
+		"INSERT INTO users (email, name, role) VALUES ('b@example.com', 'B', 'user')",
+	} {
+		if err := exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Each case changes one value of a key that is accepted.
+	var hashes byte
+	insert := func(column string, value any) error {
+		hashes++
+		hash := make([]byte, 32)
+		hash[0] = hashes
+		key := map[string]any{
+			"user_id": 1, "name": "Website", "key_hash": hash, "last4": "ABCD", "scope": "read", "expires_on": nil,
+			"created_at": time.Now(),
+		}
+		key[column] = value
+		return exec(`INSERT INTO api_keys (user_id, name, key_hash, last4, scope, expires_on, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			key["user_id"], key["name"], key["key_hash"], key["last4"], key["scope"], key["expires_on"], key["created_at"])
+	}
+	taken := append(make([]byte, 31), 1)
+	for _, tc := range []struct {
+		column string
+		value  any
+	}{
+		{"name", "a"}, {"name", strings.Repeat("ä", 100)}, {"scope", "read-write"},
+		{"expires_on", "2027-01-31"}, {"key_hash", taken},
+	} {
+		if err := insert(tc.column, tc.value); err != nil {
+			t.Errorf("%s %v was refused: %v", tc.column, tc.value, err)
+		}
+	}
+	const check, null = "23514", "23502"
+	for name, tc := range map[string]struct {
+		column string
+		value  any
+		code   string
+	}{
+		"hash used before": {"key_hash", taken, "23505"},
+		"unknown person":   {"user_id", 99, "23503"},
+		"empty name":       {"name", "", check},
+		"name of 101":      {"name", strings.Repeat("a", 101), check},
+		"hash of 31":       {"key_hash", make([]byte, 31), check},
+		"hash of 33":       {"key_hash", make([]byte, 33), check},
+		"ending of 3":      {"last4", "ABC", check},
+		"ending of 5":      {"last4", "ABCDE", check},
+		"unknown scope":    {"scope", "admin", check},
+		"empty scope":      {"scope", "", check},
+		"no person":        {"user_id", nil, null},
+		"no name":          {"name", nil, null},
+		"no hash":          {"key_hash", nil, null},
+		"no ending":        {"last4", nil, null},
+		"no scope":         {"scope", nil, null},
+		"no creation time": {"created_at", nil, null},
+	} {
+		var pgErr *pgconn.PgError
+		if err := insert(tc.column, tc.value); !errors.As(err, &pgErr) || pgErr.Code != tc.code {
+			t.Errorf("%s: %v, want code %s", name, err, tc.code)
+		}
+	}
+
+	if err := insert("user_id", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec("DELETE FROM users WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	var left, others int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE user_id = 1), count(*) FILTER (WHERE user_id = 2)
+		FROM api_keys`).Scan(&left, &others); err != nil || left != 0 || others != 1 {
+		t.Errorf("after the removal: %d keys of the removed person and %d of the other, %v", left, others, err)
+	}
+}

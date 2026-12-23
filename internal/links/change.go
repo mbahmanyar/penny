@@ -3,8 +3,6 @@ package links
 import (
 	"context"
 	"errors"
-	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,57 +17,11 @@ const (
 	eventDeleted  = "link_deleted"
 )
 
-// Edit saves everything about a link except its slug and owner. Only the owner
-// may. Who is asking is checked before the input, so that someone who may not
-// see the link does not learn that it exists, and an admin is refused rather
-// than told what to correct.
+// Edit saves everything about a link except its slug, owner and status, as a
+// Patch with every field that the form has.
 func (s *Service) Edit(ctx context.Context, actor users.User, id int64, in Input) error {
-	current, err := s.Get(ctx, actor, id)
-	if err != nil {
-		return err
-	}
-	if !current.MayChange(actor) {
-		return ErrOwnerOnly
-	}
-	link, problems := s.clean(in)
-	if len(problems) > 0 {
-		if s.pastExpiry(in.Expires, link.ExpiresAt, current.ExpiresAt) {
-			problems["expires_at"] = pastExpiry
-		}
-		return problems
-	}
-	hash, err := s.hashPassword(ctx, in)
-	if err != nil {
-		return err
-	}
-	return s.change(ctx, actor, id, ownerOnly, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
-		if s.pastExpiry(in.Expires, link.ExpiresAt, row.ExpiresAt) {
-			return "", users.FieldErrors{"expires_at": pastExpiry}
-		}
-		if strings.TrimSpace(in.Expires) == ExpiryText(row.ExpiresAt, s.zone) {
-			link.ExpiresAt = row.ExpiresAt
-		}
-		if hash != nil || in.RemovePassword {
-			if err := q.SetLinkPassword(ctx, sqlc.SetLinkPasswordParams{ID: id, PasswordHash: hash}); err != nil {
-				return "", err
-			}
-		}
-		return eventEdited, q.UpdateLink(ctx, sqlc.UpdateLinkParams{
-			ID: id, Destination: link.Destination, Title: link.Title, Tags: link.Tags, Utm: link.UTM,
-			ExpiresAt: link.ExpiresAt, FallbackUrl: link.FallbackURL,
-		})
-	})
-}
-
-// pastExpiry reports whether a typed expiry was changed to a time that is not
-// in the future. An expiry that was not changed is kept as it is, even if it
-// has passed or the time zone changed since, so that expired links stay
-// editable.
-func (s *Service) pastExpiry(typed string, read, stored *time.Time) bool {
-	if strings.TrimSpace(typed) == ExpiryText(stored, s.zone) {
-		return false
-	}
-	return read != nil && !read.After(s.now())
+	_, err := s.Patch(ctx, actor, id, in.patch())
+	return err
 }
 
 // Disable switches a link off. When an admin switches off someone else's
@@ -79,11 +31,7 @@ func (s *Service) pastExpiry(typed string, read, stored *time.Time) bool {
 func (s *Service) Disable(ctx context.Context, actor users.User, id int64, reason string) error {
 	return s.change(ctx, actor, id, ownerOrAdmin, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
 		if row.UserID == actor.ID {
-			if row.DisabledAt != nil {
-				return "", nil
-			}
-			now := s.now()
-			return eventDisabled, q.SetLinkDisabled(ctx, sqlc.SetLinkDisabledParams{ID: id, DisabledAt: &now})
+			return s.switchOff(ctx, q, row)
 		}
 		// Only an admin gets this far with someone else's link.
 		reason, problem := cleanReason(reason)
@@ -101,14 +49,30 @@ func (s *Service) Disable(ctx context.Context, actor users.User, id int64, reaso
 // admin may switch on; anyone else gets ErrHeld.
 func (s *Service) Enable(ctx context.Context, actor users.User, id int64) error {
 	return s.change(ctx, actor, id, ownerOrAdmin, func(q *sqlc.Queries, row sqlc.Link) (string, error) {
-		if row.HeldAt != nil && !actor.IsAdmin() {
-			return "", ErrHeld
-		}
-		if row.DisabledAt == nil {
-			return "", nil
-		}
-		return eventEnabled, q.SetLinkDisabled(ctx, sqlc.SetLinkDisabledParams{ID: id})
+		return s.switchOn(ctx, q, actor, row)
 	})
+}
+
+// switchOff disables a locked link for its owner, and returns the event, or ""
+// if it was off already. A hold stays as it is.
+func (s *Service) switchOff(ctx context.Context, q *sqlc.Queries, row sqlc.Link) (string, error) {
+	if row.DisabledAt != nil {
+		return "", nil
+	}
+	now := s.now()
+	return eventDisabled, q.SetLinkDisabled(ctx, sqlc.SetLinkDisabledParams{ID: row.ID, DisabledAt: &now})
+}
+
+// switchOn enables a locked link and ends any hold. It returns the event, or ""
+// if the link was on already.
+func (s *Service) switchOn(ctx context.Context, q *sqlc.Queries, actor users.User, row sqlc.Link) (string, error) {
+	if row.HeldAt != nil && !actor.IsAdmin() {
+		return "", ErrHeld
+	}
+	if row.DisabledAt == nil {
+		return "", nil
+	}
+	return eventEnabled, q.SetLinkDisabled(ctx, sqlc.SetLinkDisabledParams{ID: row.ID})
 }
 
 // Delete stops a link for good. Its slug stays taken. Only the owner may.
@@ -134,7 +98,7 @@ func (s *Service) change(ctx context.Context, actor users.User, id int64, onlyOw
 	fn func(*sqlc.Queries, sqlc.Link) (string, error)) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.queries.WithTx(tx)
-		row, err := q.LockLink(ctx, sqlc.LockLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.IsAdmin()})
+		row, err := q.LockLink(ctx, sqlc.LockLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.SeesAllLinks()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return users.ErrNotFound
 		}

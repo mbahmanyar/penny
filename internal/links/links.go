@@ -32,6 +32,10 @@ var ErrOwnerOnly = errors.New("only the owner can change this link")
 // ErrHeld means that the owner tried to switch on a link that an admin held.
 var ErrHeld = errors.New("an admin switched this link off")
 
+// ErrSlugTaken means that the chosen slug is or was in use. It comes together
+// with a message for the field, as users.FieldErrors.
+var ErrSlugTaken = errors.New("this slug is taken")
+
 // Link is a short address that leads to a destination.
 type Link struct {
 	ID          int64
@@ -56,8 +60,8 @@ type Link struct {
 	HasPassword bool
 	// HeldAt is when an admin switched the link off while someone else owned
 	// it. Until an admin switches it on, only admins can. HeldBy is that
-	// admin's name, empty if they were removed, and HeldReason what they
-	// typed. Both are filled in by Get only.
+	// admin's name, empty if they were removed and in lists, and HeldReason
+	// what they typed.
 	HeldAt     *time.Time
 	HeldBy     string
 	HeldReason string
@@ -135,20 +139,12 @@ const randomTries = 10
 // Create adds a link that belongs to the person who creates it. Without a slug
 // in the input, it gets a random one.
 func (s *Service) Create(ctx context.Context, actor users.User, in Input) (Link, error) {
-	link, problems := s.clean(in)
-	if link.ExpiresAt != nil && !link.ExpiresAt.After(s.now()) {
-		problems["expires_at"] = pastExpiry
-	}
-	slug := strings.ToLower(strings.TrimSpace(in.Slug))
-	if slug != "" {
-		if text := slugProblem(slug); text != "" {
-			problems["slug"] = text
-		}
-	}
-	if len(problems) > 0 {
-		return Link{}, problems
-	}
-	hash, err := s.hashPassword(ctx, in)
+	return s.CreateFrom(ctx, actor, in.Slug, in.patch())
+}
+
+// add stores a new link that has passed the checks.
+func (s *Service) add(ctx context.Context, actor users.User, slug string, link Link, password *string) (Link, error) {
+	hash, err := s.hashPassword(ctx, password)
 	if err != nil {
 		return Link{}, err
 	}
@@ -156,7 +152,7 @@ func (s *Service) Create(ctx context.Context, actor users.User, in Input) (Link,
 	if slug != "" {
 		created, err := s.insert(ctx, actor, slug, link, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Link{}, users.FieldErrors{"slug": slugTaken}
+			return Link{}, fmt.Errorf("%w: %w", ErrSlugTaken, users.FieldErrors{"slug": slugTaken})
 		}
 		return created, err
 	}
@@ -188,9 +184,13 @@ func (s *Service) insert(ctx context.Context, actor users.User, slug string, lin
 	return fromRow(row, ""), nil
 }
 
-// Get returns one link, for its owner or an admin.
+// Get returns one link, for its owner or an admin who sees all links.
 func (s *Service) Get(ctx context.Context, actor users.User, id int64) (Link, error) {
-	row, err := s.queries.GetLink(ctx, sqlc.GetLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.IsAdmin()})
+	return getLink(ctx, s.queries, actor, id)
+}
+
+func getLink(ctx context.Context, q *sqlc.Queries, actor users.User, id int64) (Link, error) {
+	row, err := q.GetLink(ctx, sqlc.GetLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.SeesAllLinks()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Link{}, users.ErrNotFound
 	}
@@ -240,7 +240,7 @@ func (s *Service) lookUp(ctx context.Context, slug string) (row sqlc.Link, fallb
 // Preview returns the address that visitors would be sent to, or what is wrong
 // with the input.
 func (s *Service) Preview(in Input) (address string, problems users.FieldErrors) {
-	link, problems := s.clean(in)
+	p, problems := s.check(in.patch())
 	for name := range problems { // only these change the address
 		if name != "destination" && !strings.HasPrefix(name, "utm_") {
 			delete(problems, name)
@@ -249,6 +249,7 @@ func (s *Service) Preview(in Input) (address string, problems users.FieldErrors)
 	if len(problems) > 0 {
 		return "", problems
 	}
+	link := p.into(Link{})
 	return destination.Final(link.Destination, link.UTM), nil
 }
 

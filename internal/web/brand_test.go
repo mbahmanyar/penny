@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"penny/internal/db/dbtest"
 	"penny/internal/users"
@@ -22,7 +23,7 @@ func brandedSite(t *testing.T, accent, logo string) *site {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
-	server, err := New(Options{BaseURL: baseURL, Users: users.NewService(pool), Ping: pool.Ping,
+	server, err := New(Options{BaseURL: baseURL, Users: users.NewService(pool, time.UTC), Ping: pool.Ping,
 		Log: slog.New(slog.NewJSONHandler(logs, nil)), AccentColor: accent, LogoPath: logo})
 	if err != nil {
 		t.Fatal(err)

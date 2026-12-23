@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/attempts"
 	"penny/internal/users"
 )
 
@@ -50,9 +51,14 @@ func (s *Server) logout(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, "/login")
 }
 
+// setRetryAfter says how long to wait, in whole seconds.
+func setRetryAfter(c *gin.Context, limit attempts.TooManyAttempts) {
+	c.Header("Retry-After", strconv.Itoa(int(math.Ceil(limit.RetryAfter.Seconds()))))
+}
+
 // tooMany sets Retry-After and returns the text to show.
 func tooMany(c *gin.Context, limit users.TooManyAttempts) string {
-	c.Header("Retry-After", strconv.Itoa(int(math.Ceil(limit.RetryAfter.Seconds()))))
+	setRetryAfter(c, limit)
 	minutes := int(math.Ceil(limit.RetryAfter.Minutes()))
 	if minutes == 1 {
 		return "Too many failed attempts. Try again in 1 minute."

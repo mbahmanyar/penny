@@ -13,7 +13,7 @@ const newPassword = "a different password"
 
 func withAdmin(t *testing.T) (*Service, User) {
 	t.Helper()
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	return s, addUser(t, s, "admin@example.com", RoleAdmin)
 }
 

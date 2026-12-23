@@ -10,7 +10,7 @@ import (
 )
 
 func TestSessionLastsThirtyDaysWhateverTheActivity(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	start := time.Now()
 	s.now = func() time.Time { return start }
 	u := addUser(t, s, "a@example.com", RoleUser)
@@ -41,7 +41,7 @@ func TestSessionLastsThirtyDaysWhateverTheActivity(t *testing.T) {
 }
 
 func TestSessionStoresOnlyTheHash(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	token, err := s.startSession(t.Context(), s.queries, addUser(t, s, "a@example.com", RoleUser))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestSessionStoresOnlyTheHash(t *testing.T) {
 }
 
 func TestEndSession(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
 	first, err1 := s.startSession(t.Context(), s.queries, u)
 	second, err2 := s.startSession(t.Context(), s.queries, u)
@@ -71,7 +71,7 @@ func TestEndSession(t *testing.T) {
 }
 
 func TestSessionNeedsAnActiveAccount(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
 	token, err := s.startSession(t.Context(), s.queries, u)
 	if err != nil {
@@ -91,7 +91,7 @@ func TestSessionNeedsAnActiveAccount(t *testing.T) {
 // A password reset may commit between checking the old password and starting the
 // session. The session must then not start.
 func TestSessionWaitsForAPasswordChangeInProgress(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
 	tx, err := s.pool.Begin(t.Context())
 	if err != nil {

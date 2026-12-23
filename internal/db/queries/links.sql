@@ -86,6 +86,26 @@ WHERE l.deleted_at IS NULL
        OR (@status = 'expired' AND l.disabled_at IS NULL AND l.expires_at <= @now::timestamptz)
        OR (@status = 'active' AND l.disabled_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > @now::timestamptz)));
 
+-- name: ListLinksAfter :many
+-- The newest links after a given one, or from the start. The conditions are the
+-- same as in ListLinks.
+SELECT sqlc.embed(l), u.name AS owner_name
+FROM links l
+JOIN users u ON u.id = l.user_id
+WHERE l.deleted_at IS NULL
+  AND (sqlc.narg(owner_id)::bigint IS NULL OR l.user_id = sqlc.narg(owner_id))
+  AND (@search::text = '' OR strpos(l.slug, lower(@search)) > 0
+       OR strpos(lower(l.title), lower(@search)) > 0 OR strpos(lower(l.destination), lower(@search)) > 0)
+  AND (@tag::text = '' OR @tag = ANY (l.tags))
+  AND (@status::text = ''
+       OR (@status = 'disabled' AND l.disabled_at IS NOT NULL)
+       OR (@status = 'expired' AND l.disabled_at IS NULL AND l.expires_at <= @now::timestamptz)
+       OR (@status = 'active' AND l.disabled_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > @now::timestamptz)))
+  AND (sqlc.narg(after_time)::timestamptz IS NULL
+       OR (l.created_at, l.id) < (sqlc.narg(after_time)::timestamptz, @after_id::bigint))
+ORDER BY l.created_at DESC, l.id DESC
+LIMIT @page_size::bigint;
+
 -- name: ListTags :many
 SELECT DISTINCT unnest(tags)::text AS tag
 FROM links

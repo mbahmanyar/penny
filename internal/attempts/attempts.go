@@ -1,5 +1,6 @@
-// Package attempts limits failed password checks in memory. Each check counts
-// towards one or more keys, such as an address, and each key has its limit.
+// Package attempts limits in memory how often something may happen: failed
+// password checks, and requests with an API key. Each of them counts towards one
+// or more keys, such as an address, and each key has its limit.
 package attempts
 
 import (
@@ -9,21 +10,21 @@ import (
 	"time"
 )
 
-// TooManyAttempts means that a limit on failed passwords was reached.
+// TooManyAttempts means that a limit was reached.
 type TooManyAttempts struct{ RetryAfter time.Duration }
 
 func (e TooManyAttempts) Error() string {
 	return fmt.Sprintf("too many failed attempts, try again in %s", e.RetryAfter)
 }
 
-// Rule is one key that an attempt counts towards, and how many failures it may
-// have within the window.
+// Rule is one key that an attempt or a request counts towards, and how many of
+// them it may have within the window: failed attempts, or all requests.
 type Rule struct {
 	Key   string
 	Limit int
 }
 
-// Limiter counts failures per key within a sliding window.
+// Limiter counts per key within a sliding window.
 type Limiter struct {
 	window time.Duration
 	now    func() time.Time
@@ -35,12 +36,12 @@ type Limiter struct {
 
 type entry struct {
 	limit    int
-	failures []time.Time
-	pending  int // attempts whose password is being checked
+	failures []time.Time // or the requests that Take counted
+	pending  int         // attempts whose password is being checked
 	reported time.Time
 }
 
-// New returns a limiter that forgets failures after window.
+// New returns a limiter that forgets what it counted after window.
 func New(window time.Duration, now func() time.Time) *Limiter {
 	return &Limiter{window: window, now: now, entries: make(map[string]*entry)}
 }
@@ -81,6 +82,24 @@ func (l *Limiter) Reserve(rules ...Rule) (*Attempt, error) {
 		e.pending++
 	}
 	return a, nil
+}
+
+// Take counts a request at once, unless the rule's limit, which is at least 1,
+// is reached within the window. A refused request is not counted. Use a key
+// either with Take or with Reserve, not both.
+func (l *Limiter) Take(r Rule) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	l.sweep(now)
+
+	e := l.entry(r.Key, r.Limit)
+	e.prune(now, l.window)
+	if len(e.failures) >= e.limit {
+		return TooManyAttempts{RetryAfter: e.failures[0].Add(l.window).Sub(now)}
+	}
+	e.failures = append(e.failures, now)
+	return nil
 }
 
 // Failed counts the attempt, and returns how many limits it reached that were

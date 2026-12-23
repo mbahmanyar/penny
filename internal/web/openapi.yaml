@@ -1,0 +1,956 @@
+# The description of Penny's API, written by hand. Tests compare it with the
+# routes, the fields and the error codes of the code beside it.
+openapi: 3.1.0
+info:
+  title: Penny
+  version: "1"
+  summary: Create and manage short links from your own programs.
+  license:
+    name: MIT
+    identifier: MIT
+  description: |
+    Penny is a small link shortener that you host yourself. Replace the server `https://links.example.com` with the address
+    of your own Penny. The API answers only on that address, which is `BASE_URL` in Penny's settings.
+
+    ## Keys
+
+    Create an API key in Penny under "Settings", and send it with every request as `Authorization: Bearer <key>`. Only this
+    description works without one. A key acts for its owner and reaches only the owner's own links, even when the owner is an
+    admin. Any other link gets the same answer as one that does not exist. A key may read, or read and write; creating,
+    changing and deleting need one that may write.
+
+    ## Requests
+
+    - A body is one JSON object in UTF-8 of at most 64 KB. A name that is there twice, invalid UTF-8 or anything after the
+      object makes it unreadable, which is a 400. The `Content-Type` does not matter.
+    - A query that is not encoded correctly, or not in UTF-8, is a 400 as well.
+    - Fields and query parameters that do not exist, and query parameters that are sent twice, are refused by name with a 422.
+    - A body that is sent with `DELETE` is ignored.
+    - An address or method that does not exist is a 404.
+    - Penny checks in this order: host, address and method, key, limit, right to write, and then the request itself.
+
+    ## Answers
+
+    - Answers are JSON in UTF-8, except QR codes and this description. They carry `Cache-Control: private, no-store`.
+    - Times are in the form of RFC 3339 and may have fractions of a second. Those of links are in UTC. Those of figures have
+      the offset of the time zone that Penny is set to.
+    - Errors have the form `{"error": {"code": "…", "message": "…"}}`. Rely on the code, which stays the same. The message is
+      for people.
+    - A request that is not valid HTTP, such as one for `/api/v1/%zz` (400) or with headers beyond the size limit (431), is
+      answered in plain text before Penny sees it, not with such an error.
+
+    ## Limit
+
+    Each key may make 120 requests in any 60 seconds, unless whoever runs Penny chose another number. Requests that fail for
+    another reason count too. A request beyond the limit gets a 429, changes nothing and does not count. `Retry-After` says
+    how many seconds to wait.
+servers:
+  - url: https://links.example.com
+    description: An example. Replace it with the address of your own Penny.
+security:
+  - key: []
+tags:
+  - name: Links
+    description: Create, find, change and delete your links.
+  - name: Figures and QR codes
+    description: What a link's page in the dashboard shows.
+  - name: Description
+    description: This file.
+
+paths:
+  /api/v1/links:
+    post:
+      operationId: createLink
+      tags: [Links]
+      summary: Create a link
+      description: |
+        Needs a key that may write. Only `destination` is required. A new link is always active, so `status` is refused here.
+        If fields are wrong and the slug is taken, the answer names the fields.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewLink"
+            examples:
+              shortest:
+                summary: Only what is required
+                value:
+                  destination: https://www.example.com/
+              full:
+                summary: Every field
+                value:
+                  destination: https://www.example.com/sale
+                  slug: summer
+                  title: Summer sale
+                  tags: [summer, newsletter]
+                  utm:
+                    source: newsletter
+                    medium: email
+                  expires_at: "2099-08-31T23:59:00+02:00"
+                  fallback_url: https://www.example.com/offers
+                  password: open sesame
+      responses:
+        "201":
+          description: The new link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+              examples:
+                link:
+                  $ref: "#/components/examples/Link"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "403":
+          $ref: "#/components/responses/ReadOnlyKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SlugTaken"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+    get:
+      operationId: listLinks
+      tags: [Links]
+      summary: List links
+      description: |
+        Your links, the newest first, one page at a time. The filters work together. An empty `q`, `tag` or `status` means no
+        filter; an empty `limit` or `cursor` is refused.
+
+        To get the next page, send `next_cursor` back unchanged as `cursor`, with the same filters. On the last page it is
+        `null`. A link that exists the whole time and keeps matching appears exactly once.
+      parameters:
+        - name: q
+          in: query
+          description: Part of a slug, title or destination, in any letter case.
+          schema:
+            type: string
+          example: sale
+        - name: tag
+          in: query
+          description: One tag that the links have.
+          schema:
+            type: string
+          example: newsletter
+        - name: status
+          in: query
+          description: Only links with this status.
+          schema:
+            type: string
+            enum: [active, disabled, expired]
+          example: active
+        - name: limit
+          in: query
+          description: How many links a page has at most.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          example: 50
+        - name: cursor
+          in: query
+          description: "`next_cursor` from the page before, unchanged."
+          schema:
+            type: string
+          example: MTc2NjQ4MjIwMDAwMDAwMC40Mg
+      responses:
+        "200":
+          description: One page of links, which may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkPage"
+              examples:
+                page:
+                  $ref: "#/components/examples/LinkPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /api/v1/links/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getLink
+      tags: [Links]
+      summary: Get a link
+      responses:
+        "200":
+          description: The link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+              examples:
+                link:
+                  $ref: "#/components/examples/Link"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+    patch:
+      operationId: changeLink
+      tags: [Links]
+      summary: Change a link
+      description: |
+        Needs a key that may write. A field that is not sent stays as it is, and `{}` changes nothing. `null` empties an optional
+        field, and so does `""` where a text or a time belongs. Only `null` removes the password. Either all fields that are sent
+        are saved, or none.
+
+        Only the fields that are sent are checked. So a stored value that Penny would refuse today does not stop other changes.
+
+        The slug never changes. `status` switches the link off (`disabled`) or on again (`active`); a link whose expiry has
+        passed still has the status `expired` afterwards. Someone who is not an admin cannot switch on a link that an admin
+        switched off, and gets `link_held`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkChange"
+            examples:
+              title:
+                summary: Change the title and one UTM field
+                value:
+                  title: Winter sale
+                  utm:
+                    campaign: winter
+              empty:
+                summary: Remove the expiry, the tags and the password
+                value:
+                  expires_at: null
+                  tags: []
+                  password: null
+              disable:
+                summary: Switch the link off
+                value:
+                  status: disabled
+      responses:
+        "200":
+          description: The link as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Link"
+              examples:
+                link:
+                  $ref: "#/components/examples/Link"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "403":
+          $ref: "#/components/responses/ReadOnlyKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LinkHeld"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: deleteLink
+      tags: [Links]
+      summary: Delete a link
+      description: |
+        Needs a key that may write. This cannot be undone: the link stops working, its figures are gone, and nobody can use its
+        slug again. To stop a link for a while, change its `status` to `disabled` instead.
+      responses:
+        "204":
+          description: The link is deleted. The answer has no body.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "403":
+          $ref: "#/components/responses/ReadOnlyKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /api/v1/links/{id}/stats:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getLinkStats
+      tags: [Figures and QR codes]
+      summary: Get the figures of a link
+      description: |
+        The same figures as on the link's page in the dashboard. A click appears within a minute.
+      parameters:
+        - name: range
+          in: query
+          description: |
+            The last 24 hours, the last 7, 30 or 90 days with today, or the days from `from` to `to`. An empty `range` is refused.
+          schema:
+            type: string
+            enum: [24h, 7d, 30d, 90d, custom]
+            default: 30d
+          example: custom
+        - name: from
+          in: query
+          description: |
+            The first day, in Penny's time zone. Required with `range=custom` and refused with any other range. Not before 2026 and
+            not in the future.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to
+          in: query
+          description: |
+            The last day, in Penny's time zone. Required with `range=custom` and refused with any other range. Not before `from`; a
+            day in the future counts as today.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-07"
+      responses:
+        "200":
+          description: The figures.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Figures"
+              examples:
+                figures:
+                  $ref: "#/components/examples/Figures"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /api/v1/links/{id}/qr:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getLinkQRCode
+      tags: [Figures and QR codes]
+      summary: Get the QR code of a link
+      description: |
+        The same picture as in the dashboard. An empty `format` or `size` is refused.
+
+        **Do not print a code while `BASE_URL` in Penny's settings is not the final HTTPS address.** The code contains that
+        address, and a printed one leads there for good.
+      parameters:
+        - name: format
+          in: query
+          description: The kind of picture. SVG is best for print.
+          schema:
+            type: string
+            enum: [svg, png]
+            default: svg
+          example: png
+        - name: size
+          in: query
+          description: The width and height in pixels, only with `format=png`. Without it, a PNG has 512.
+          schema:
+            type: integer
+            enum: [256, 512, 1024]
+          example: 1024
+      responses:
+        "200":
+          description: The picture.
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+            image/png: {}
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/InvalidKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/InvalidFields"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /api/openapi.yaml:
+    get:
+      operationId: getDescription
+      tags: [Description]
+      summary: Get this description
+      description: Needs no key, does not count towards a limit, and takes no parameters.
+      security: []
+      responses:
+        "200":
+          description: This file.
+          content:
+            application/yaml:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    key:
+      type: http
+      scheme: bearer
+      description: "An API key from Penny's settings: `penny_` and 32 letters and digits."
+
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      description: The `id` of a link.
+      schema:
+        type: integer
+        format: int64
+      example: 42
+
+  schemas:
+    Link:
+      type: object
+      required: [id, short_url, slug, destination, title, tags, utm, status, expires_at, fallback_url, has_password, clicks,
+        created_at, disabled_by_admin]
+      properties:
+        id:
+          type: integer
+          format: int64
+        short_url:
+          type: string
+          description: The complete short address.
+        slug:
+          type: string
+          description: The last part of the short address.
+        destination:
+          type: string
+          description: Where the link leads, without the UTM fields.
+        title:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        utm:
+          type: object
+          description: What Penny adds to the destination as `utm_source` and so on. A field that is not used is empty.
+          required: [source, medium, campaign, term, content]
+          properties:
+            source:
+              type: string
+            medium:
+              type: string
+            campaign:
+              type: string
+            term:
+              type: string
+            content:
+              type: string
+        status:
+          type: string
+          enum: [active, disabled, expired]
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: From when on the link no longer leads to its destination. `null` means never.
+        fallback_url:
+          type: string
+          description: Where visitors go once the link has expired. It may be empty.
+        has_password:
+          type: boolean
+          description: Whether visitors must enter a password. The password itself is never shown.
+        clicks:
+          type: integer
+          format: int64
+          description: All clicks since counting began, without bots.
+        created_at:
+          type: string
+          format: date-time
+        disabled_by_admin:
+          type: [object, "null"]
+          description: Set if an admin switched the link off, so that only an admin can switch it on. Otherwise `null`.
+          required: [at, reason]
+          properties:
+            at:
+              type: string
+              format: date-time
+            reason:
+              type: string
+              description: What the admin gave as the reason. It may be empty.
+
+    LinkPage:
+      type: object
+      required: [links, next_cursor]
+      properties:
+        links:
+          type: array
+          items:
+            $ref: "#/components/schemas/Link"
+        next_cursor:
+          type: [string, "null"]
+          description: Send this as `cursor` to get the next page. `null` means that there is none.
+
+    NewLink:
+      type: object
+      additionalProperties: false
+      required: [destination]
+      properties:
+        destination:
+          $ref: "#/components/schemas/Destination"
+        slug:
+          type: [string, "null"]
+          description: |
+            The last part of the short address: 3 to 50 of the letters a to z, digits, `-` and `_`. Capital letters become small
+            ones, and some words are reserved. It can never be changed. Without it, or with `null` or `""`, Penny makes up a
+            random one.
+        title:
+          $ref: "#/components/schemas/Title"
+        tags:
+          $ref: "#/components/schemas/Tags"
+        utm:
+          $ref: "#/components/schemas/UTM"
+        expires_at:
+          $ref: "#/components/schemas/Expiry"
+        fallback_url:
+          $ref: "#/components/schemas/Fallback"
+        password:
+          $ref: "#/components/schemas/Password"
+
+    LinkChange:
+      type: object
+      additionalProperties: false
+      properties:
+        destination:
+          $ref: "#/components/schemas/Destination"
+        title:
+          $ref: "#/components/schemas/Title"
+        tags:
+          $ref: "#/components/schemas/Tags"
+        utm:
+          $ref: "#/components/schemas/UTM"
+        expires_at:
+          $ref: "#/components/schemas/Expiry"
+        fallback_url:
+          $ref: "#/components/schemas/Fallback"
+        password:
+          $ref: "#/components/schemas/Password"
+        status:
+          type: string
+          enum: [active, disabled]
+          description: "`disabled` switches the link off, and `active` on again."
+
+    Destination:
+      type: string
+      maxLength: 2048
+      description: |
+        Where the link leads. A complete address with `https://` or `http://`, not on Penny's own host. It cannot be emptied.
+    Title:
+      type: [string, "null"]
+      maxLength: 200
+      description: A name for yourself. Visitors do not see it.
+    Tags:
+      type: [array, "null"]
+      maxItems: 10
+      items:
+        type: string
+        maxLength: 50
+      description: All tags of the link. They replace the ones it had. Tags are saved in small letters and cannot contain a comma.
+    UTM:
+      type: [object, "null"]
+      additionalProperties: false
+      description: |
+        What Penny adds to the destination, so that your website's analytics can tell where visitors came from. A field that is not
+        sent stays as it is. `null` empties all five.
+      properties:
+        source:
+          $ref: "#/components/schemas/UTMField"
+        medium:
+          $ref: "#/components/schemas/UTMField"
+        campaign:
+          $ref: "#/components/schemas/UTMField"
+        term:
+          $ref: "#/components/schemas/UTMField"
+        content:
+          $ref: "#/components/schemas/UTMField"
+    UTMField:
+      type: [string, "null"]
+      maxLength: 200
+    Expiry:
+      type: [string, "null"]
+      format: date-time
+      description: |
+        When the link ends: a time in the future and before the year 10000 in UTC, with an offset from UTC or `Z`. It is rounded
+        down to the minute. Sending the stored time again is fine, even if it has passed.
+    Fallback:
+      type: [string, "null"]
+      maxLength: 2048
+      description: Where visitors go once the link has expired. It follows the rules of `destination`, but may be empty.
+    Password:
+      type: [string, "null"]
+      minLength: 4
+      maxLength: 128
+      description: What visitors must enter. Letter case and spaces count. `null` means no password, and `""` is refused.
+
+    Figures:
+      type: object
+      required: [range, from, to, time_zone, clicks, unique_visitors, bot_clicks_left_out, clicks_over_time, countries, devices,
+        browsers, operating_systems, referrers, qr_clicks, other_clicks]
+      properties:
+        range:
+          type: string
+          enum: [24h, 7d, 30d, 90d, custom]
+        from:
+          type: string
+          format: date-time
+          description: The first moment that the figures cover.
+        to:
+          type: string
+          format: date-time
+          description: The first moment that they no longer cover.
+        time_zone:
+          type: string
+          description: The name of the time zone in which days and hours begin.
+        clicks:
+          type: integer
+          format: int64
+          description: All clicks, without bots.
+        unique_visitors:
+          type: integer
+          format: int64
+          description: |
+            An estimate that adds up the days: a visitor counts once a day, and again on another day. So this is not the number of
+            different people over the whole range.
+        bot_clicks_left_out:
+          type: integer
+          format: int64
+          description: Clicks by bots, which no other number includes.
+        clicks_over_time:
+          type: object
+          required: [unit, values]
+          properties:
+            unit:
+              type: string
+              enum: [hour, day]
+              description: "`hour` for the range `24h`, otherwise `day`."
+            values:
+              type: array
+              description: Every hour or day of the range in order, also those without clicks.
+              items:
+                type: object
+                required: [start, clicks]
+                properties:
+                  start:
+                    type: string
+                    format: date-time
+                  clicks:
+                    type: integer
+                    format: int64
+        countries:
+          $ref: "#/components/schemas/Breakdown"
+          description: Empty if no click has a known country.
+        devices:
+          $ref: "#/components/schemas/Breakdown"
+        browsers:
+          $ref: "#/components/schemas/Breakdown"
+        operating_systems:
+          $ref: "#/components/schemas/Breakdown"
+        referrers:
+          $ref: "#/components/schemas/Breakdown"
+          description: The websites that visitors came from.
+        qr_clicks:
+          type: integer
+          format: int64
+          description: Clicks that came from the QR code.
+        other_clicks:
+          type: integer
+          format: int64
+          description: All other clicks.
+    Breakdown:
+      type: array
+      description: The most clicks first. After 10 entries, the rest are added up as `Other`.
+      items:
+        type: object
+        required: [name, clicks, share]
+        properties:
+          name:
+            type: string
+          clicks:
+            type: integer
+            format: int64
+          share:
+            type: number
+            minimum: 0
+            maximum: 1
+            description: The part of all clicks, from 0 to 1.
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: What went wrong. Codes stay the same, so programs can rely on them.
+              enum: [invalid_request, invalid_key, read_only_key, not_found, slug_taken, link_held, too_large, invalid_fields,
+                rate_limited, internal]
+            message:
+              type: string
+              description: An explanation for people. It can change.
+            fields:
+              type: object
+              description: |
+                What is wrong with each field or query parameter, by its name. UTM fields are named like `utm.source`. Only there
+                with the code `invalid_fields`.
+              additionalProperties:
+                type: string
+
+  examples:
+    Link:
+      summary: A link
+      value:
+        id: 42
+        short_url: https://links.example.com/summer
+        slug: summer
+        destination: https://www.example.com/sale
+        title: Summer sale
+        tags: [summer, newsletter]
+        utm: {source: newsletter, medium: email, campaign: "", term: "", content: ""}
+        status: active
+        expires_at: "2027-08-31T21:59:00Z"
+        fallback_url: ""
+        has_password: false
+        clicks: 128
+        created_at: "2026-12-23T09:30:00.123456Z"
+        disabled_by_admin: null
+    LinkPage:
+      summary: A page with one more after it. An admin switched its second link off.
+      value:
+        links:
+          - id: 42
+            short_url: https://links.example.com/summer
+            slug: summer
+            destination: https://www.example.com/sale
+            title: Summer sale
+            tags: [summer, newsletter]
+            utm: {source: newsletter, medium: email, campaign: "", term: "", content: ""}
+            status: active
+            expires_at: "2027-08-31T21:59:00Z"
+            fallback_url: ""
+            has_password: false
+            clicks: 128
+            created_at: "2026-12-23T09:30:00.123456Z"
+            disabled_by_admin: null
+          - id: 41
+            short_url: https://links.example.com/offers
+            slug: offers
+            destination: https://www.example.com/offers
+            title: Old offers
+            tags: []
+            utm: {source: "", medium: "", campaign: "", term: "", content: ""}
+            status: disabled
+            expires_at: null
+            fallback_url: ""
+            has_password: false
+            clicks: 7
+            created_at: "2026-12-22T16:05:00.654321Z"
+            disabled_by_admin: {at: "2026-12-23T08:00:00.5Z", reason: These offers have ended.}
+        next_cursor: MTc2NjQ4MjIwMDAwMDAwMC40MQ
+    Figures:
+      summary: The figures of two days
+      value:
+        range: custom
+        from: "2026-12-01T00:00:00+01:00"
+        to: "2026-12-03T00:00:00+01:00"
+        time_zone: Europe/Berlin
+        clicks: 40
+        unique_visitors: 31
+        bot_clicks_left_out: 3
+        clicks_over_time:
+          unit: day
+          values:
+            - {start: "2026-12-01T00:00:00+01:00", clicks: 15}
+            - {start: "2026-12-02T00:00:00+01:00", clicks: 25}
+        countries:
+          - {name: Germany, clicks: 30, share: 0.75}
+          - {name: Unknown, clicks: 10, share: 0.25}
+        devices:
+          - {name: Mobile, clicks: 40, share: 1}
+        browsers:
+          - {name: Chrome, clicks: 40, share: 1}
+        operating_systems:
+          - {name: Android, clicks: 40, share: 1}
+        referrers:
+          - {name: www.example.com, clicks: 40, share: 1}
+        qr_clicks: 12
+        other_clicks: 28
+
+  headers:
+    RetryAfter:
+      description: How many seconds to wait, always at least 1.
+      schema:
+        type: integer
+        minimum: 1
+      example: 12
+    Challenge:
+      description: Always `Bearer`.
+      schema:
+        type: string
+      example: Bearer
+
+  responses:
+    InvalidRequest:
+      description: The body is not one JSON object, or the query cannot be read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_request
+              message: "Penny could not read this request. The body must be one JSON object, and the query must be encoded correctly."
+    InvalidKey:
+      description: There is no key, or it is unknown, revoked, expired or of a deactivated user. The answer does not say which.
+      headers:
+        WWW-Authenticate:
+          $ref: "#/components/headers/Challenge"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_key
+              message: "Send an API key that works, as \"Authorization: Bearer <key>\"."
+    ReadOnlyKey:
+      description: This needs a key that may write.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: read_only_key
+              message: "This key may only read. Use one that may read and write."
+    NotFound:
+      description: |
+        The key's owner has no such link, the address or method does not exist, or the request came to another host than that of
+        `BASE_URL`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: not_found
+              message: "There is nothing here, or you do not have access to it."
+    SlugTaken:
+      description: The slug is or was in use.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: slug_taken
+              message: "This slug is already taken. Choose another one."
+    LinkHeld:
+      description: An admin switched the link off, so only an admin can switch it on.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: link_held
+              message: "An admin switched this link off. Ask an admin to switch it on."
+    TooLarge:
+      description: The body is larger than 64 KB.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: too_large
+              message: "The body is larger than 64 KB."
+    InvalidFields:
+      description: Fields or query parameters are wrong, unknown or missing. Each one is named.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_fields
+              message: "Some fields are not valid."
+              fields:
+                title: Use at most 200 characters.
+                utm.source: Send a text.
+    RateLimited:
+      description: Too many requests with this key.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: rate_limited
+              message: "Too many requests with this key. Retry-After says how many seconds to wait."
+    Internal:
+      description: Something went wrong inside Penny.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: internal
+              message: "Something went wrong. Please try again in a moment."

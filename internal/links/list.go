@@ -3,6 +3,7 @@ package links
 import (
 	"context"
 	"strings"
+	"time"
 
 	"penny/internal/db/sqlc"
 	"penny/internal/users"
@@ -32,8 +33,8 @@ type Filter struct {
 	Status string
 	Sort   string
 	Page   int // from 1; a page past the end becomes the last one
-	// Everyone and OwnerID are for admins. Other people always get only their
-	// own links, and so do admins who set neither.
+	// Everyone and OwnerID are for admins who see all links. Other people always
+	// get only their own links, and so do admins who set neither.
 	Everyone bool
 	OwnerID  int64
 }
@@ -50,7 +51,7 @@ func (f Filter) Clean(actor users.User) Filter {
 		f.Sort = ""
 	}
 	f.Page = max(f.Page, 1)
-	if !actor.IsAdmin() {
+	if !actor.SeesAllLinks() {
 		f.Everyone, f.OwnerID = false, 0
 	}
 	if f.Everyone {
@@ -115,14 +116,73 @@ func (s *Service) List(ctx context.Context, actor users.User, f Filter) (Page, e
 	return page, nil
 }
 
+// MaxPageSize is the most links that ListAfter returns at once.
+const MaxPageSize = 100
+
+// Mark is a place in a list that is sorted from the newest link to the oldest:
+// right after the link with this creation time and ID.
+type Mark struct {
+	CreatedAt time.Time
+	ID        int64
+}
+
+// CheckList says what is wrong with what a program asks ListAfter for. Unlike a
+// page, a program must learn that a filter does not exist.
+func CheckList(status string, limit int) users.FieldErrors {
+	problems := users.FieldErrors{}
+	switch status {
+	case "", StatusActive, StatusDisabled, StatusExpired:
+	default:
+		problems["status"] = "Choose active, disabled or expired."
+	}
+	if limit < 1 || limit > MaxPageSize {
+		problems["limit"] = "Choose a whole number from 1 to 100."
+	}
+	return problems
+}
+
+// ListAfter returns the newest links after a mark, or from the start without
+// one, that match the filter and that this person may see. The sort order and
+// page of the filter have no effect. If more links follow, next is the mark to
+// go on from. Links that are added meanwhile move nothing, because they come
+// before every mark.
+func (s *Service) ListAfter(ctx context.Context, actor users.User, f Filter, after *Mark, limit int) (list []Link, next *Mark, err error) {
+	if problems := CheckList(f.Status, limit); len(problems) > 0 {
+		return nil, nil, problems
+	}
+	f = f.Clean(actor)
+	params := sqlc.ListLinksAfterParams{
+		OwnerID: f.Owner(actor), Search: f.Search, Tag: f.Tag, Status: f.Status, Now: s.now(),
+		PageSize: int64(limit) + 1, // one more shows whether there is a next page
+	}
+	if after != nil {
+		params.AfterTime, params.AfterID = &after.CreatedAt, after.ID
+	}
+	rows, err := s.queries.ListLinksAfter(ctx, params)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[limit-1].Link
+		next = &Mark{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+	list = make([]Link, len(rows))
+	for i, row := range rows {
+		list[i] = fromRow(row.Link, row.OwnerName)
+	}
+	return list, next, nil
+}
+
 // Tags returns every tag on the links that the filter's owner setting covers.
 func (s *Service) Tags(ctx context.Context, actor users.User, f Filter) ([]string, error) {
 	return s.queries.ListTags(ctx, f.Owner(actor))
 }
 
-// CountOwned returns how many links a user has, for an admin.
+// CountOwned returns how many links a user has, for an admin who sees all
+// links.
 func (s *Service) CountOwned(ctx context.Context, actor users.User, ownerID int64) (int, error) {
-	if !actor.IsAdmin() {
+	if !actor.SeesAllLinks() {
 		return 0, users.ErrNotFound
 	}
 	n, err := s.queries.CountLinks(ctx, sqlc.CountLinksParams{OwnerID: &ownerID})
