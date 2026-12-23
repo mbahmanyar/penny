@@ -21,7 +21,10 @@ const instructions = "These tools create campaign links for one person and read 
 var errNotMCP = errors.New("the input is not MCP. This command is started by an AI assistant, not by a person")
 
 // Serve answers an assistant that writes MCP messages to in and reads them from
-// out, until in or ctx ends. The error never quotes the input. A read of in may
+// out. It returns when in or ctx ends, and with an error that never quotes the
+// input when the assistant sends something that is not MCP. In that last case, an
+// assistant that has stopped reading but keeps out open holds up the answer that
+// is being written, and only the end of ctx is sure to end Serve. A read of in may
 // still be waiting afterwards, because it cannot be interrupted everywhere.
 func Serve(ctx context.Context, settings Settings, in io.Reader, out io.Writer) error {
 	return serve(ctx, newClient(settings), tools, in, out)

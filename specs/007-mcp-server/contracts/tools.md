@@ -83,6 +83,7 @@ A result marked as an error, with one of these texts. The wording may improve; t
 | Input the tool does not have | `Nothing was sent to Penny. password: this tool has no such input.` For `password`, also that it can only be set in the dashboard |
 | Arguments not one valid JSON object, or an input there twice | `Nothing was sent to Penny. arguments: send one valid JSON object that has each input only once.` |
 | UTM field missing or empty | `Nothing was sent to Penny. utm.campaign: required. Work it out from what the person said, or ask.` |
+| `utm` missing, `null` or not an object | `utm: send an object with source, medium and campaign.`, and the line above for each of the three |
 | Link ID missing or malformed | `Nothing was sent to Penny. link_id: send the ID of a link, a whole number. list_links shows it.` |
 | Key not accepted | `Penny did not accept the API key. It may be mistyped, revoked or expired. Its owner can check it in Penny under "Settings".` |
 | Key may only read | `This API key may only read, so no link was created. Creating links needs a key that may read and write.` |

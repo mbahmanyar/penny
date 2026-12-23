@@ -38,6 +38,7 @@ type failure struct {
 
 // What is wrong with an input that is refused here.
 const (
+	noUTM      = "send an object with source, medium and campaign."
 	missingUTM = "required. Work it out from what the person said, or ask."
 	badLinkID  = "send the ID of a link, a whole number. list_links shows it."
 	notText    = "send a text."
