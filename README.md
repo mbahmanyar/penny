@@ -125,6 +125,8 @@ Your own programs can create, find, change and delete links, and read their figu
    curl "$PENNY/api/v1/links" -H "Authorization: Bearer $KEY"
    ```
 
+- **Figures of all your links together**, with the 10 most clicked ones: `/api/v1/stats`. Add `?tag=newsletter` for the links with
+  one tag, or `?range=7d` for another time than the last 30 days.
 - **Everything else** is in the OpenAPI description at `/api/openapi.yaml`, which opens without a key. Many API tools can load it.
   It names the server `https://links.example.com`: replace that with the address of your Penny.
 - **What a key reaches**: only the links of the person who created it, even if that person is an admin. A key can be limited to

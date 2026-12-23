@@ -66,11 +66,33 @@ func description(t *testing.T) node {
 					whole[name] = resolve(part, depth+1)
 				}
 			}
-			return whole
+			return joined(whole)
 		}
 		return value
 	}
 	return object(resolve(root, 0))
+}
+
+// joined puts the parts of an allOf together: an object that has the fields of all.
+func joined(schema node) node {
+	parts, ok := schema["allOf"].([]any)
+	if !ok {
+		return schema
+	}
+	whole, properties := maps.Clone(schema), node{}
+	delete(whole, "allOf")
+	var required []any
+	for _, part := range append(parts, schema) {
+		part := object(part)
+		maps.Copy(properties, at(part, "properties"))
+		always, _ := part["required"].([]any)
+		required = append(required, always...)
+		if part["type"] != nil {
+			whole["type"] = part["type"]
+		}
+	}
+	whole["properties"], whole["required"] = properties, required
+	return whole
 }
 
 // object returns a value as an object, which is empty if it is not one.
@@ -257,13 +279,16 @@ func wantSchema(t *testing.T, what string, schema node, of reflect.Type) {
 	case of.Kind() == reflect.Struct:
 		want = "object"
 		var all, always []string
-		for i := range of.NumField() {
-			name, option, _ := strings.Cut(of.Field(i).Tag.Get("json"), ",")
+		for _, field := range reflect.VisibleFields(of) {
+			if field.Anonymous { // its fields follow, as in what Go writes
+				continue
+			}
+			name, option, _ := strings.Cut(field.Tag.Get("json"), ",")
 			all = append(all, name)
 			if option == "" {
 				always = append(always, name)
 			}
-			wantSchema(t, what+"."+name, at(schema, "properties", name), of.Field(i).Type)
+			wantSchema(t, what+"."+name, at(schema, "properties", name), field.Type)
 		}
 		slices.Sort(all)
 		if got := names(at(schema, "properties")); !slices.Equal(got, all) {
@@ -304,7 +329,7 @@ func TestTheDescriptionFitsTheAnswers(t *testing.T) {
 	answers := map[string]any{
 		"POST /api/v1/links 201": linkAnswer{}, "GET /api/v1/links 200": pageAnswer{},
 		"GET /api/v1/links/{id} 200": linkAnswer{}, "PATCH /api/v1/links/{id} 200": linkAnswer{},
-		"GET /api/v1/links/{id}/stats 200": figuresAnswer{},
+		"GET /api/v1/links/{id}/stats 200": figuresAnswer{}, "GET /api/v1/stats 200": overviewAnswer{},
 	}
 	others := map[string][]string{
 		"DELETE /api/v1/links/{id} 204": nil, "GET /api/v1/links/{id}/qr 200": {"image/png", "image/svg+xml"},
@@ -517,7 +542,7 @@ func TestTheDescribedRequestsWork(t *testing.T) {
 	ops := operations(t)
 	for name, want := range map[string]int{
 		"POST /api/v1/links": 201, "GET /api/v1/links": 200, "GET /api/v1/links/{id}": 200, "PATCH /api/v1/links/{id}": 200,
-		"GET /api/v1/links/{id}/stats": 200, "GET /api/v1/links/{id}/qr": 200,
+		"GET /api/v1/links/{id}/stats": 200, "GET /api/v1/links/{id}/qr": 200, "GET /api/v1/stats": 200,
 	} {
 		op := ops[name]
 		query := url.Values{}
@@ -578,8 +603,10 @@ func TestTheDescribedChoices(t *testing.T) {
 	if got := schemaOf("GET /api/v1/links/{id}/qr", "size")["enum"]; fmt.Sprint(got) != fmt.Sprint(qrcode.Sizes) {
 		t.Errorf("sizes: %v, want %v", got, qrcode.Sizes)
 	}
-	if got := schemaOf("GET /api/v1/links/{id}/stats", "range")["default"]; got != analytics.Range30Days {
-		t.Errorf("range: the default is %v, want %s", got, analytics.Range30Days)
+	for _, op := range []string{"GET /api/v1/links/{id}/stats", "GET /api/v1/stats"} {
+		if got := schemaOf(op, "range")["default"]; got != analytics.Range30Days {
+			t.Errorf("%s: the default range is %v, want %s", op, got, analytics.Range30Days)
+		}
 	}
 	format, _, _ := qrChoice(url.Values{})
 	if got := schemaOf("GET /api/v1/links/{id}/qr", "format")["default"]; got != format {
@@ -588,7 +615,7 @@ func TestTheDescribedChoices(t *testing.T) {
 	// The others are at least accepted.
 	for _, choice := range []struct{ op, name, more string }{
 		{"GET /api/v1/links", "status", ""}, {"GET /api/v1/links/{id}/stats", "range", "&from=2026-01-01&to=2026-01-02"},
-		{"GET /api/v1/links/{id}/qr", "format", ""},
+		{"GET /api/v1/links/{id}/qr", "format", ""}, {"GET /api/v1/stats", "range", "&from=2026-01-01&to=2026-01-02"},
 	} {
 		values, _ := schemaOf(choice.op, choice.name)["enum"].([]any)
 		if len(values) < 2 {
