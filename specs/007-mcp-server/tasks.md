@@ -138,12 +138,12 @@ an ID that does not exist, and compare the answers. Try to send a password, and 
 
 ### Tests
 
-- [ ] T030 [P] [US4] Test in `internal/mcp/access_test.go`: the list of tools is exactly `create_utm_link`, `list_links`, `get_link_stats` and `get_overview_stats`; each has a description, a description for every input (those inside `utm` too), and as schema properties exactly the inputs that it accepts; the three that only read are marked read-only, and `create_utm_link` only adds (not read-only, not destructive, not idempotent); with an admin's key, the figures of a user's link give the same answer as ID 999999, also with other inputs that are wrong; `list_links` and `get_overview_stats` give the admin only their own, `top_links` and every number included, with any filter or tag; every tool refuses `password`, `fallback_url` and an unknown input by name, sends nothing, and `password` adds that it is set in the dashboard; after all these calls, every link that existed is unchanged and none has a new password (SC-005, SC-006; needs T029)
-- [ ] T031 [P] [US4] Test in `internal/mcp/secrets_test.go`: run a session with every tool, successes and failures of each kind, on a link with a password, and search all tool results, the raw output, the server's log and the error returned by `serve` for the key and the link password; neither is there (SC-009, FR-008; needs T029)
+- [X] T030 [P] [US4] Test in `internal/mcp/access_test.go`: the list of tools is exactly `create_utm_link`, `list_links`, `get_link_stats` and `get_overview_stats`; each has a description, a description for every input (those inside `utm` too), and as schema properties exactly the inputs that it accepts; the three that only read are marked read-only, and `create_utm_link` only adds (not read-only, not destructive, not idempotent); with an admin's key, the figures of a user's link give the same answer as ID 999999, also with other inputs that are wrong; `list_links` and `get_overview_stats` give the admin only their own, `top_links` and every number included, with any filter or tag; every tool refuses `password`, `fallback_url` and an unknown input by name, sends nothing, and `password` adds that it is set in the dashboard; after all these calls, every link that existed is unchanged and none has a new password (SC-005, SC-006; needs T029)
+- [X] T031 [P] [US4] Test in `internal/mcp/secrets_test.go`: run a session with every tool, successes and failures of each kind, on a link with a password, and search all tool results, the raw output, the server's log and the error returned by `serve` for the key and the link password; neither is there (SC-009, FR-008; needs T029)
 
 ### Implementation
 
-- [ ] T032 [US4] Make T030 and T031 pass, fixing in `internal/mcp/` whatever they find. The limit to own links stays in the API and the services, not in the connector (FR-010 to FR-013, FR-021; needs T030, T031)
+- [X] T032 [US4] Make T030 and T031 pass, fixing in `internal/mcp/` whatever they find. The limit to own links stays in the API and the services, not in the connector (FR-010 to FR-013, FR-021; needs T030, T031)
 
 **Checkpoint**: All stories work together.
 

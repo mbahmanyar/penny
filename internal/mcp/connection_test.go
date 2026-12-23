@@ -102,19 +102,27 @@ func (p *penny) addLink(t *testing.T, key string) {
 // wantNoKey ends the session and searches all that it wrote, and Penny's log.
 func (p *penny) wantNoKey(t *testing.T, a *assistant, key string) {
 	t.Helper()
-	const part = 8
-	key = strings.TrimPrefix(key, "penny_")
 	for what, text := range map[string]string{"the output": a.end(t), "Penny's log": p.logs.String()} {
 		if text == "" {
 			t.Errorf("%s is empty", what)
 		}
-		for i := 0; i+part <= len(key); i++ {
-			if strings.Contains(text, key[i:i+part]) {
-				t.Errorf("%s holds a part of the key: %s", what, text)
-				break
-			}
+		if holdsPart(text, key) {
+			t.Errorf("%s holds a part of the key: %s", what, text)
 		}
 	}
+}
+
+// holdsPart reports whether a text has any 8 characters in a row of a secret. The
+// beginning that all keys share does not count.
+func holdsPart(text, secret string) bool {
+	const part = 8
+	secret = strings.TrimPrefix(secret, "penny_")
+	for i := 0; i+part <= len(secret); i++ {
+		if strings.Contains(text, secret[i:i+part]) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestKeysThatPennyDoesNotAccept(t *testing.T) {
