@@ -19,7 +19,10 @@ import (
 // validCalls has the arguments of a call that works for each tool. The link with
 // the ID 1 is the first one of a test, and the key's owner has to own it.
 var validCalls = map[string]string{
-	creating: `{` + someURL + `, ` + someUTM + `}`,
+	creating:    `{` + someURL + `, ` + someUTM + `}`,
+	listing:     `{}`,
+	linkFigures: `{"link_id": 1}`,
+	overview:    `{}`,
 }
 
 type validCall struct {

@@ -34,7 +34,7 @@ func (t tool) creates() bool { return t.method == http.MethodPost }
 func (t tool) ofLink() bool { return strings.Contains(t.path, linkIDPart) }
 
 // tools are all that Penny offers to an assistant.
-var tools = []tool{createUTMLink}
+var tools = []tool{createUTMLink, listLinks, getLinkStats, getOverviewStats}
 
 // createUTMLink has the naming rules in its description, because the assistant
 // sees nothing else. Penny does not check that they are followed.
@@ -83,6 +83,87 @@ Work out the UTM fields by these rules, so that each channel and campaign always
 	inputs: []string{"url", "utm", "slug", "title", "tags", "expires_at"},
 	method: http.MethodPost, path: "/api/v1/links", names: map[string]string{"url": "destination"}, answer: linkFields,
 	check: checkUTM,
+}
+
+var listLinks = tool{
+	about: &sdk.Tool{
+		Name: "list_links",
+		Description: `Lists the links of the key's owner, the newest first, each with its short address, destination, title, tags, UTM fields, status and clicks. ` +
+			`A link's id is the link_id of the other tools. Its clicks are all since Penny began to count them, without bots. ` +
+			`For the next page, call again with the same filters and with cursor set to next_cursor. A next_cursor of null means that there are no more links. ` +
+			`No tool changes, disables or deletes a link: that is done in Penny's dashboard.`,
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+		InputSchema: jsontext.Value(`{
+			"type": "object",
+			"properties": {
+				"query": {"type": "string", "description": "Only links with this in their slug, title or destination."},
+				"tag": {"type": "string", "description": "Only links with this tag."},
+				"status": {"type": "string", "enum": ["active", "disabled", "expired"], "description": "Only links with this status."},
+				"limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "How many links a page has at most. Normally 25."},
+				"cursor": {"type": "string", "description": "next_cursor from the answer before, sent with the same filters. Leave it out for the first page."}
+			},
+			"additionalProperties": false
+		}`),
+	},
+	inputs: []string{"query", "tag", "status", "limit", "cursor"},
+	method: http.MethodGet, path: "/api/v1/links", names: map[string]string{"query": "q"}, answer: listFields,
+}
+
+// What the two tools with figures say alike: what is in them, how to read it, and
+// which period they cover.
+const (
+	aboutFigures = `range, from, to and time_zone, which say what period is covered; clicks; unique_visitors; bot_clicks_left_out; ` +
+		`clicks_over_time, by hour for 24h and by day otherwise; countries, devices, browsers, operating_systems and referrers ` +
+		`(the websites that visitors came from); qr_clicks, which came from the QR code, and other_clicks, which did not.
+
+- Clicks by bots are in no other number. bot_clicks_left_out only says how many there were.
+- unique_visitors is an estimate that adds up days: someone who comes back on another day counts again.
+- to in the answer is the first moment that is not covered.`
+
+	periodInputs = `
+				"range": {"type": "string", "enum": ["24h", "7d", "30d", "90d", "custom"], "description": "The period: the last 24 hours, the last 7, 30 or 90 days with today, or custom for the days from and to. Normally 30d."},
+				"from": {"type": "string", "description": "The first day, like 2026-12-01. Only with range custom, which needs both from and to. Not before 2026 and not in the future."},
+				"to": {"type": "string", "description": "The last day, which is included, like 2026-12-31. Only with range custom, which needs both from and to. Not before from."}`
+)
+
+var getLinkStats = tool{
+	about: &sdk.Tool{
+		Name:        "get_link_stats",
+		Description: `Returns the click figures of one link for a period, the last 30 days unless range says otherwise: ` + aboutFigures,
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+		InputSchema: jsontext.Value(`{
+			"type": "object",
+			"properties": {
+				"link_id": {"type": "integer", "minimum": 1, "description": "The id of the link, as list_links and create_utm_link show it."},` +
+			periodInputs + `
+			},
+			"required": ["link_id"],
+			"additionalProperties": false
+		}`),
+	},
+	inputs: []string{"link_id", "range", "from", "to"},
+	method: http.MethodGet, path: "/api/v1/links/" + linkIDPart + "/stats", answer: figureFields,
+}
+
+var getOverviewStats = tool{
+	about: &sdk.Tool{
+		Name: "get_overview_stats",
+		Description: `Returns the click figures of all links of the key's owner together, or of those with one tag, and of nobody else's links. ` +
+			`top_links are the 10 links with the most clicks in the period, the most first, each with id (the link_id of the other tools), ` +
+			`short_url, slug, title, clicks and share (of all these clicks, from 0 to 1). ` +
+			`The period is the last 30 days unless range says otherwise. The other figures are: ` + aboutFigures,
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+		InputSchema: jsontext.Value(`{
+			"type": "object",
+			"properties": {
+				"tag": {"type": "string", "description": "Only links with this tag. Leave it out for all links."},` +
+			periodInputs + `
+			},
+			"additionalProperties": false
+		}`),
+	},
+	inputs: []string{"tag", "range", "from", "to"},
+	method: http.MethodGet, path: "/api/v1/stats", answer: overviewFields,
 }
 
 var (
