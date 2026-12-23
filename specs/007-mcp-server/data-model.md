@@ -38,6 +38,6 @@ Spaces around both are ignored. All problems are reported together.
 | Not reachable | No connection, or no answer in time to a call that only reads |
 | Not Penny | A redirect, or an answer that is not in the API's form; also `not_found` for a tool without a link ID, which means a wrong host |
 | Error inside Penny | `internal` |
-| Result unknown | A create that got no complete answer after connecting |
+| Result unknown | A create that got no complete answer after connecting; also one answered with 201 but not with a link, or with a status from 500 on that is not `internal` in the API's form |
 
 `link_held` cannot happen, because no tool switches a link on. An unknown code, from a newer Penny for example, is treated as an error inside Penny.

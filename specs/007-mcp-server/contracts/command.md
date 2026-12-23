@@ -9,7 +9,7 @@ Started by an assistant, not by a person. Takes no arguments; with any, it print
 | Settings | `PENNY_URL`, `PENNY_API_KEY`; see [data-model.md](../data-model.md) |
 | Standard input | MCP messages, one per line |
 | Standard output | MCP messages, one per line, and nothing else |
-| Standard error | Why it did not start. Nothing during normal use |
+| Standard error | Why it did not start. Nothing during normal use, also not from Go's own log |
 | Exit code 0 | The input ended, or the process was asked to stop |
 | Exit code 1 | A setting is missing or malformed, or the input was not MCP |
 

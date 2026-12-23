@@ -93,6 +93,6 @@ A result marked as an error, with one of these texts. The wording may improve; t
 | Not reachable | `Penny could not be reached. Check that it is running and that PENNY_URL is right, then try again.` An invalid certificate is named as the reason |
 | Not Penny | `The address in PENNY_URL answered, but not as Penny's API. It may have moved, or a CDN may be blocking programs. Check PENNY_URL.` |
 | Error inside Penny | `Something went wrong inside Penny. Try again in a moment. If it happens again, whoever runs Penny can look in its log.` |
-| Result unknown | `The connection broke off, so it is not known whether the link was created. Look with list_links before trying again.` |
+| Result unknown | `Penny's answer did not arrive complete, so it is not known whether the link was created. Look with list_links before trying again.` |
 
 For the three reading tools, "Nothing was saved. " and ", so nothing was saved" are left out. A wrong `cursor` adds: start again without one.

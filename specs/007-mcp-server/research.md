@@ -52,6 +52,13 @@ Based on the code as of 2026-12-23 and the source of the SDK at version 1.9.1.
 - **No retries**: the connector has none. Go's HTTP client may resend a reading request when a kept connection turns out to be closed, which
   changes nothing. It never does this for creating once anything was sent.
 
+## Proxies
+
+- **Decision**: the connector ignores `HTTPS_PROXY` and similar settings and connects directly. The maintainer decided this on 2026-12-23. The
+  README says so.
+- **Rationale**: it reads only its own two settings and talks only to Penny.
+- **Consequence**: on a network that requires a proxy, Penny cannot be reached.
+
 ## Time limits
 
 - **Decision**: 25 seconds for a whole call, 10 of them at most for connecting.
