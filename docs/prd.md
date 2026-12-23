@@ -93,7 +93,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 2. Login errors never reveal whether an email exists.
 3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP. The limit is not per email alone, so a stranger cannot lock the admin out.
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
-5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”.
+5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”. Neither affects API keys, which are revoked one by one; Settings says so.
 6. Every state-changing browser request has CSRF protection.
 7. Logins, reached login limits, user management, API key changes and admins disabling or enabling other users’ links are written to an audit log table. A reached limit is written once, without the IP or the email that was typed.
 
@@ -270,10 +270,10 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 | password\_tokens | token\_hash, user\_id, expires\_at, used\_at |
 | links | id, user\_id, slug (unique), destination, title, tags (text array), utm (jsonb), password\_hash, expires\_at, fallback\_url, disabled\_at, click\_count, created\_at, deleted\_at |
 | clicks | id, link\_id, ts, country, device, os, browser, referrer\_domain, is\_qr, is\_bot, visitor\_hash |
-| api\_keys | id, user\_id, name, key\_hash, last4, scope, expires\_at, last\_used\_at, revoked\_at |
-| audit\_log | id, user\_id (nullable), event, target, source (web, api, cli), ts |
+| api\_keys | id, user\_id, name, key\_hash, last4, scope, expires\_on (last day), last\_used\_at, revoked\_at |
+| audit\_log | id, user\_id (nullable), event, target, source (web, cli), ts |
 
-`click_count` excludes bots and is updated in the same transaction as each batch of clicks. MCP calls reach the server through the API, so they are logged with source `api`.
+`click_count` excludes bots and is updated in the same transaction as each batch of clicks. Changes to a person’s own links are not in the audit log, whether they are made in the dashboard, through the API or through MCP.
 
 ### Other requirements
 
