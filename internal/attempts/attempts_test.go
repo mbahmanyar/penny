@@ -187,3 +187,135 @@ func TestSweepForgetsOldEntries(t *testing.T) {
 		t.Errorf("%d entries are kept, want the 2 just used", n)
 	}
 }
+
+// newRequestLimiter is a limiter as for requests, with a window of a minute.
+func newRequestLimiter() (*Limiter, *clock) {
+	_, c := newTestLimiter()
+	return New(time.Minute, c.now), c
+}
+
+// wait returns how long a refused request has to wait, or 0 if it was counted.
+func wait(t *testing.T, l *Limiter, r Rule) time.Duration {
+	t.Helper()
+	err := l.Take(r)
+	if err == nil {
+		return 0
+	}
+	var limit TooManyAttempts
+	if !errors.As(err, &limit) || limit.RetryAfter <= 0 {
+		t.Fatalf("%v: %v", r, err)
+	}
+	return limit.RetryAfter
+}
+
+func TestTakeCountsAtOnce(t *testing.T) {
+	l, c := newRequestLimiter()
+	for i := range 5 {
+		if d := wait(t, l, one("a")); d != 0 {
+			t.Fatalf("call %d was refused", i+1)
+		}
+		c.advance(10 * time.Second)
+	}
+	// The five calls came after 0, 10, 20, 30 and 40 seconds; now it is 50.
+	if d := wait(t, l, one("a")); d != 10*time.Second {
+		t.Errorf("the sixth call has to wait %s, want 10s", d)
+	}
+	if d := wait(t, l, one("b")); d != 0 {
+		t.Error("another key is limited")
+	}
+	c.advance(10*time.Second - time.Millisecond)
+	if d := wait(t, l, one("a")); d != time.Millisecond {
+		t.Errorf("just before the oldest call is a window old: a wait of %s, want 1ms", d)
+	}
+	c.advance(time.Millisecond)
+	if d := wait(t, l, one("a")); d != 0 {
+		t.Fatalf("still refused after the wait, for %s", d)
+	}
+	if d := wait(t, l, one("a")); d != 10*time.Second {
+		t.Errorf("only the oldest call should be forgotten: a wait of %s, want 10s", d)
+	}
+}
+
+func TestTakeDoesNotCountRefusedCalls(t *testing.T) {
+	l, c := newRequestLimiter()
+	for range 5 {
+		wait(t, l, one("a"))
+	}
+	for range 59 {
+		c.advance(time.Second)
+		if wait(t, l, one("a")) == 0 {
+			t.Fatal("a call within the window was allowed")
+		}
+	}
+	c.advance(time.Second)
+	for i := range 5 {
+		if d := wait(t, l, one("a")); d != 0 {
+			t.Fatalf("call %d after a minute of refused calls has to wait %s", i+1, d)
+		}
+	}
+}
+
+// Many calls at once, at moments a few seconds apart: no window of a minute may
+// hold more than the limit, and each moment uses all that the limit leaves.
+func TestParallelTakesCannotPassTheLimit(t *testing.T) {
+	l, c := newRequestLimiter()
+	var taken []time.Time
+	for moment := range 100 {
+		now := c.now()
+		recent := 0
+		for _, at := range taken {
+			if now.Sub(at) < time.Minute {
+				recent++
+			}
+		}
+		var allowed atomic.Int32
+		var wg sync.WaitGroup
+		for range 1 + moment%8 {
+			wg.Go(func() {
+				if l.Take(one("a")) == nil {
+					allowed.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if want := min(1+moment%8, 5-recent); int(allowed.Load()) != want {
+			t.Fatalf("at %s: %d calls were allowed, want %d", now.Format(time.TimeOnly), allowed.Load(), want)
+		}
+		for range allowed.Load() {
+			taken = append(taken, now)
+		}
+		c.advance(7 * time.Second)
+	}
+	for i := 5; i < len(taken); i++ {
+		if d := taken[i].Sub(taken[i-5]); d < time.Minute {
+			t.Fatalf("6 calls within %s", d)
+		}
+	}
+
+	// All at once, far more than the limit.
+	var allowed atomic.Int32
+	var wg sync.WaitGroup
+	for range 500 {
+		wg.Go(func() {
+			if l.Take(Rule{Key: "b", Limit: 120}) == nil {
+				allowed.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := allowed.Load(); n != 120 {
+		t.Errorf("%d of 500 calls were allowed, want 120", n)
+	}
+}
+
+func TestSweepForgetsTakenCalls(t *testing.T) {
+	l, c := newRequestLimiter()
+	for i := range 10 {
+		wait(t, l, one(fmt.Sprint(i)))
+	}
+	c.advance(2 * time.Minute)
+	wait(t, l, one("x"))
+	if n := len(l.entries); n != 1 {
+		t.Errorf("%d entries are kept, want the 1 just used", n)
+	}
+}

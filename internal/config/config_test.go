@@ -126,3 +126,20 @@ func TestTimeZone(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIRateLimit(t *testing.T) {
+	for in, want := range map[string]int{"": 120, "1": 1, "60": 60, "120": 120, "100000": 100000} {
+		v := valid()
+		v["API_RATE_LIMIT"] = in
+		if cfg, err := Load(env(v)); err != nil || cfg.APIRateLimit != want {
+			t.Errorf("%q: got %d, %v", in, cfg.APIRateLimit, err)
+		}
+	}
+	for _, in := range []string{"0", "-1", "1.5", "abc", "99999999999999999999"} {
+		v := valid()
+		v["API_RATE_LIMIT"], v["LISTEN_ADDR"] = in, "nonsense"
+		if _, err := Load(env(v)); err == nil || !strings.Contains(err.Error(), "API_RATE_LIMIT") || !strings.Contains(err.Error(), "LISTEN_ADDR") {
+			t.Errorf("%q: got %v", in, err)
+		}
+	}
+}

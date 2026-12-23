@@ -11,6 +11,19 @@ import (
 	"penny/internal/destination"
 )
 
+type ApiKey struct {
+	ID         int64
+	UserID     int64
+	Name       string
+	KeyHash    []byte
+	Last4      string
+	Scope      string
+	ExpiresOn  *time.Time
+	LastUsedAt *time.Time
+	RevokedAt  *time.Time
+	CreatedAt  time.Time
+}
+
 type AuditLog struct {
 	ID     int64
 	UserID *int64
