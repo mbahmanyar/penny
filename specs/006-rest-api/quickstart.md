@@ -41,7 +41,7 @@ curl -i "$PENNY/api/v1/links" -H "Authorization: Bearer $KEY" -d '{"destination"
 | 14 | Open `/app` with only a key; call the API with only a session cookie | Login page; 401 | 4 |
 | 15 | Get figures for every range, and compare with the link's page | Equal numbers | 5 |
 | 16 | Get the QR code as SVG and in three PNG sizes | The same files as in the dashboard | 5 |
-| 17 | Set `API_RATE_LIMIT=5`, restart, and send 6 requests | The sixth: 429 with `Retry-After`; another key still works | 6 |
+| 17 | Set `API_RATE_LIMIT=5`, run `docker compose up -d` again, and send 6 requests | The sixth: 429 with `Retry-After`; another key still works | 6 |
 | 18 | Set `API_RATE_LIMIT=0` | Penny does not start, and says why | 6 |
 | 19 | Load `/api/openapi.yaml` into a common API tool and create a link from there | Works; no errors in the tool | 6 |
 | 20 | Compare the fields in the description with real answers of every action | The same | 6 |

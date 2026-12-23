@@ -14,10 +14,15 @@ func TestDeactivateReactivateAndRemove(t *testing.T) {
 	s, admin := newReadySite(t, testBase)
 	member := s.addUser(admin, "member@example.com", "user")
 
+	wantOnPage(t, "an active user", body(t, s.get("/app/users/2/edit", admin)),
+		"Deactivating logs this person out and stops their API keys at once, and can be undone.")
 	wantRedirect(t, "deactivate", s.post("/app/users/2/deactivate", nil, admin), "/app/users?done=deactivated")
 	wantRedirect(t, "the next request", s.get("/app", member), "/login?next=%2Fapp")
 	wantStatus(t, "login", s.post("/login", credentials("member@example.com", testPassword)), 422)
 	wantStatus(t, "link for a deactivated user", s.post("/app/users/2/password-link", nil, admin), 409)
+	wantOnPage(t, "a deactivated user", body(t, s.get("/app/users/2/edit", admin)),
+		"This person cannot log in, and their API keys do not work.",
+		"Their password and API keys work again once you reactivate the account.")
 
 	wantRedirect(t, "reactivate", s.post("/app/users/2/reactivate", nil, admin), "/app/users?done=reactivated")
 	wantRedirect(t, "login again", s.post("/login", credentials("member@example.com", testPassword)), "/app")

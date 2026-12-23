@@ -36,6 +36,8 @@ info:
       the offset of the time zone that Penny is set to.
     - Errors have the form `{"error": {"code": "…", "message": "…"}}`. Rely on the code, which stays the same. The message is
       for people.
+    - A request that is not valid HTTP, such as one for `/api/v1/%zz` (400) or with headers beyond the size limit (431), is
+      answered in plain text before Penny sees it, not with such an error.
 
     ## Limit
 
@@ -619,8 +621,8 @@ components:
       type: [string, "null"]
       format: date-time
       description: |
-        When the link ends: a time in the future, with an offset from UTC or `Z`. It is rounded down to the minute. Sending the
-        stored time again is fine, even if it has passed.
+        When the link ends: a time in the future and before the year 10000 in UTC, with an offset from UTC or `Z`. It is rounded
+        down to the minute. Sending the stored time again is fine, even if it has passed.
     Fallback:
       type: [string, "null"]
       maxLength: 2048

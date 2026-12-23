@@ -60,8 +60,8 @@ func (s *Service) Reactivate(ctx context.Context, actor User, id int64) error {
 	})
 }
 
-// RemoveUser deletes a user, with their sessions and set-password links. Their
-// short links move to the admin who removes them, and keep working.
+// RemoveUser deletes a user, with their sessions, set-password links and API
+// keys. Their short links move to the admin who removes them, and keep working.
 func (s *Service) RemoveUser(ctx context.Context, actor User, id int64) error {
 	return s.adminTx(ctx, actor, func(q *sqlc.Queries) error {
 		u, err := found(q.GetUserForUpdate(ctx, id))

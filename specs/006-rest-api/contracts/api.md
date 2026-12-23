@@ -55,7 +55,7 @@ Base address: `BASE_URL` and `/api/v1`. The OpenAPI description at `/api/openapi
 | `title` | Yes | Yes | Up to 200 characters |
 | `tags` | Yes | Yes | A list of up to 10; replaces all. A comma within a tag is refused |
 | `utm` | Yes | Yes | An object with any of the five fields. Those not sent stay as they are; `null` empties all five |
-| `expires_at` | Yes | Yes | A time with an offset or `Z`, rounded down to the minute, in the future unless unchanged |
+| `expires_at` | Yes | Yes | A time with an offset or `Z`, rounded down to the minute, in the future unless unchanged, and before the year 10000 in UTC |
 | `fallback_url` | Yes | Yes | As in 003 |
 | `password` | Yes | Yes | 4 to 128 characters. `null` removes it; `""` is refused |
 | `status` | No | Yes | `active` or `disabled` |
@@ -133,6 +133,9 @@ An empty `format` or `size` is refused. The code contains `BASE_URL`; the descri
 | 422 | `invalid_fields` | Wrong, unknown or missing fields or parameters |
 | 429 | `rate_limited` | Too many requests with this key; `Retry-After` has the seconds to wait |
 | 500 | `internal` | Something went wrong inside Penny |
+
+A request that is not valid HTTP, such as one for `/api/v1/%zz` (400) or with headers beyond the size limit (431), is answered in plain
+text before Penny sees it, not with this error.
 
 Checks run in this order: host, address and method, key, limit, right to write, then the request. If fields are wrong and the slug is taken, the fields come
 first.

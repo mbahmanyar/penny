@@ -198,7 +198,8 @@ times are entered and shown in it, days and hours in the click figures begin by 
 
 Changing it later does not move existing expiries: they stay at the same moment and are shown in the new time zone. Past clicks
 keep their moment too, but are grouped into the new days and hours. So the figures of a day can differ from what you saw before,
-and unique visitors of earlier days may change slightly.
+and unique visitors of earlier days may change slightly. The last day of an API key also ends in this time zone, so a change moves
+the moment when the key stops working.
 
 ## Changing the domain
 
