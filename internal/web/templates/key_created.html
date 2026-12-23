@@ -1,0 +1,16 @@
+{{define "content"}}
+<h1>New API key: {{.Data.Name}}</h1>
+<div class="card">
+  <p class="notice">Copy this key now. It will not be shown again.</p>
+  <div class="field">
+    <label for="key">Key</label>
+    <input id="key" type="text" value="{{.Data.Key}}" readonly>
+    <p class="hint">Give it only to the program that should use it.</p>
+  </div>
+  <div class="actions">
+    <button class="button needs-js" type="button" data-copy="{{.Data.Key}}" data-copy-name="key">Copy key</button>
+    <a class="button plain" href="/app/settings">Back to settings</a>
+  </div>
+  <p id="copy-status" class="below" role="status"></p>
+</div>
+{{end}}

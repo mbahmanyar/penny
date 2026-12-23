@@ -67,6 +67,13 @@ func (f form) Moment(name, label, hint string) field {
 	return out
 }
 
+// Day is an optional date.
+func (f form) Day(name, label, hint string) field {
+	out := f.Optional(name, label, hint)
+	out.Type = "date"
+	return out
+}
+
 // Suggest is Optional with a list of suggestions.
 func (f form) Suggest(name, label, hint, list string) field {
 	out := f.Optional(name, label, hint)

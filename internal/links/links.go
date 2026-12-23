@@ -32,6 +32,10 @@ var ErrOwnerOnly = errors.New("only the owner can change this link")
 // ErrHeld means that the owner tried to switch on a link that an admin held.
 var ErrHeld = errors.New("an admin switched this link off")
 
+// ErrSlugTaken means that the chosen slug is or was in use. It comes together
+// with a message for the field, as users.FieldErrors.
+var ErrSlugTaken = errors.New("this slug is taken")
+
 // Link is a short address that leads to a destination.
 type Link struct {
 	ID          int64
@@ -136,19 +140,31 @@ const randomTries = 10
 // in the input, it gets a random one.
 func (s *Service) Create(ctx context.Context, actor users.User, in Input) (Link, error) {
 	link, problems := s.clean(in)
+	slug := s.checkNew(link, in.Slug, problems)
+	if len(problems) > 0 {
+		return Link{}, problems
+	}
+	return s.add(ctx, actor, slug, link, in.Password)
+}
+
+// checkNew adds to problems what only a new link must satisfy, and returns the
+// slug as it is stored.
+func (s *Service) checkNew(link Link, slug string, problems users.FieldErrors) string {
 	if link.ExpiresAt != nil && !link.ExpiresAt.After(s.now()) {
 		problems["expires_at"] = pastExpiry
 	}
-	slug := strings.ToLower(strings.TrimSpace(in.Slug))
+	slug = strings.ToLower(strings.TrimSpace(slug))
 	if slug != "" {
 		if text := slugProblem(slug); text != "" {
 			problems["slug"] = text
 		}
 	}
-	if len(problems) > 0 {
-		return Link{}, problems
-	}
-	hash, err := s.hashPassword(ctx, in)
+	return slug
+}
+
+// add stores a new link that has passed the checks.
+func (s *Service) add(ctx context.Context, actor users.User, slug string, link Link, password string) (Link, error) {
+	hash, err := s.hashPassword(ctx, password)
 	if err != nil {
 		return Link{}, err
 	}
@@ -156,7 +172,7 @@ func (s *Service) Create(ctx context.Context, actor users.User, in Input) (Link,
 	if slug != "" {
 		created, err := s.insert(ctx, actor, slug, link, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Link{}, users.FieldErrors{"slug": slugTaken}
+			return Link{}, fmt.Errorf("%w: %w", ErrSlugTaken, users.FieldErrors{"slug": slugTaken})
 		}
 		return created, err
 	}

@@ -145,6 +145,8 @@ func (s *Server) routes() {
 	app.GET("/settings", s.settings)
 	app.POST("/settings/password", s.changePassword)
 	app.POST("/settings/logout-everywhere", s.logOutEverywhere)
+	app.GET("/settings/keys/new", s.newKeyForm)
+	app.POST("/settings/keys", s.createKey)
 
 	app.GET("/users", s.listUsers)
 	app.POST("/users", s.addUser)

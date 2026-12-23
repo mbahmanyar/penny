@@ -1,8 +1,11 @@
 package links
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	"penny/internal/users"
 )
 
 func zone(t *testing.T, name string) *time.Location {
@@ -82,5 +85,43 @@ func TestExpiryText(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A year above 9999 cannot be written as JSON, so no link may hold one.
+func TestExpiryBeyondTheYear9999(t *testing.T) {
+	s, _, ali, _ := start(t)
+	s.zone = time.FixedZone("behind", -5*60*60)
+	last := time.Date(9999, 12, 31, 23, 59, 0, 0, time.UTC)
+	const lastTyped, beyondTyped = "9999-12-31T18:59", "9999-12-31T19:00" // the same year there, not in UTC
+	to, beyond := page, last.Add(time.Minute).In(s.zone)
+
+	link := create(t, s, ali, Input{Expires: lastTyped})
+	if link.ExpiresAt == nil || !link.ExpiresAt.Equal(last) {
+		t.Errorf("the last minute: %v", link.ExpiresAt)
+	}
+	sent := last.Add(59 * time.Second).In(s.zone)
+	got, err := s.CreateFrom(t.Context(), ali, "", Patch{Destination: &to, SetExpiry: true, ExpiresAt: &sent})
+	if err != nil || got.ExpiresAt == nil || !got.ExpiresAt.Equal(last) {
+		t.Errorf("the last minute, sent: %v, %v", got.ExpiresAt, err)
+	}
+	check(t, "edit to the last minute", s.Edit(t.Context(), ali, link.ID, Input{Destination: page, Expires: lastTyped}))
+
+	before := snapshot(t, s, link.ID)
+	_, createErr := s.Create(t.Context(), ali, Input{Destination: page, Expires: beyondTyped})
+	_, fromErr := s.CreateFrom(t.Context(), ali, "", Patch{Destination: &to, SetExpiry: true, ExpiresAt: &beyond})
+	for what, err := range map[string]error{
+		"create":      createErr,
+		"create from": fromErr,
+		"edit":        s.Edit(t.Context(), ali, link.ID, Input{Destination: page, Expires: beyondTyped}),
+		"check":       s.Check(link, "", Patch{SetExpiry: true, ExpiresAt: &beyond}),
+	} {
+		var problems users.FieldErrors
+		if !errors.As(err, &problems) || len(problems) != 1 || problems["expires_at"] != "Choose a time before the year 10000." {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if snapshot(t, s, link.ID) != before || count(t, s, "SELECT count(*) FROM links") != 2 {
+		t.Error("a refused expiry was saved")
 	}
 }

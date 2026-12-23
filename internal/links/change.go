@@ -38,7 +38,7 @@ func (s *Service) Edit(ctx context.Context, actor users.User, id int64, in Input
 		}
 		return problems
 	}
-	hash, err := s.hashPassword(ctx, in)
+	hash, err := s.hashPassword(ctx, in.Password)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>Create API key</h1>
+<section class="card">
+  <p>A key lets a program act for you, on your own links only.</p>
+  {{template "problems" .Data}}
+  <form class="short" method="post" action="/app/settings/keys">
+    {{template "field" (.Data.Field "name" "Name" "text" "off" "What the key is for, such as the program that uses it.")}}
+    <div class="field">
+      <label for="scope">What the key may do</label>
+      {{- $scope := .Data.Values.Get "scope"}}
+      <select id="scope" name="scope"
+        {{- if index .Data.Problems "scope"}} aria-invalid="true" aria-describedby="scope-note" autofocus{{end}}>
+        <option value="read"{{if ne $scope "read-write"}} selected{{end}}>Read</option>
+        <option value="read-write"{{if eq $scope "read-write"}} selected{{end}}>Read and write</option>
+      </select>
+      {{- with index .Data.Problems "scope"}}
+      <p class="problem" id="scope-note">{{.}}</p>
+      {{- end}}
+    </div>
+    {{template "field" (.Data.Day "expires_on" "Last day (optional)" (printf "The key works until the end of this day (%s). Leave it empty for no expiry." zone))}}
+    <div class="actions">
+      <button class="button" type="submit">Create API key</button>
+      <a class="button plain" href="/app/settings">Cancel</a>
+    </div>
+  </form>
+</section>
+{{end}}
