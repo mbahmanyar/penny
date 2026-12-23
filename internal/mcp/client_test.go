@@ -234,7 +234,7 @@ func TestAnswersThatAreNotFromPenny(t *testing.T) {
 			{status, aLink + aLink}, {status, aList + "zebra"}, {status, someFigures + "}"},
 			{http.StatusAccepted, aLink}, {http.StatusNoContent, ""},
 			{http.StatusBadRequest, page}, {http.StatusUnauthorized, page}, {http.StatusForbidden, page}, {http.StatusNotFound, page},
-			{http.StatusTooManyRequests, page}, {http.StatusForbidden, ""},
+			{http.StatusTooManyRequests, page}, {http.StatusForbidden, ""}, {499, page},
 			{http.StatusForbidden, `{"error": "zebra crossing"}`}, {http.StatusForbidden, `{"error": {"code": 403, "message": "zebra"}}`},
 			{http.StatusForbidden, `{"error": {"message": "zebra"}}`}, {http.StatusForbidden, `{"code": "read_only_key"}`},
 			{http.StatusUnprocessableEntity, `{"error": {"code": "invalid_fields"}}`}, // names no field
@@ -328,17 +328,17 @@ func TestServerErrorsWithAnotherCode(t *testing.T) {
 	}
 }
 
+// A proxy or CDN sends these when Penny is stopped.
 func TestServerErrorsWithoutTheAPIsForm(t *testing.T) {
 	for _, status := range []int{500, 502, 503, 504, 520, 599} {
 		for _, text := range []string{"", "<title>zebra crossing</title>", `{"message": "zebra crossing"}`} {
 			server := newFake(t, answering(status, text))
 			c := clientFor(t, server.URL)
 			for _, r := range everything {
-				kind := notPenny
-				if r.method == http.MethodPost {
-					kind = resultUnknown // the server behind it may have done the work
+				// After a POST, the server behind it may have done the work.
+				if f := wantFailure(t, fmt.Sprintf("%d %s", status, text), c, r, unfinished(r)); f.badCertificate {
+					t.Errorf("%d, %v: a certificate is named", status, r)
 				}
-				wantFailure(t, fmt.Sprintf("%d %s", status, text), c, r, kind)
 			}
 			if n := int(server.requests.Load()); n != len(everything) {
 				t.Errorf("%d: %d requests for %d calls", status, n, len(everything))

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -40,6 +41,10 @@ type penny struct {
 	users    *users.Service
 	admin    users.User
 	requests atomic.Int32 // that arrived so far
+	logs     sharedBuffer
+	handler  http.Handler
+	// instead answers in place of Penny, on the same address, while it is set.
+	instead atomic.Pointer[http.HandlerFunc]
 }
 
 func newPenny(t *testing.T) *penny {
@@ -52,17 +57,16 @@ func newPenny(t *testing.T) *penny {
 func newPennyWith(t *testing.T, pool *pgxpool.Pool, zone *time.Location, apiRateLimit int) *penny {
 	t.Helper()
 	p := &penny{Server: httptest.NewUnstartedServer(nil), pool: pool, users: users.NewService(pool, zone)}
-	t.Cleanup(p.Close)
+	t.Cleanup(func() { p.Close() }) // the server that runs then, see restart
 	// The API answers only on this address.
 	baseURL := &url.URL{Scheme: "http", Host: p.Listener.Addr().String()}
 
-	logs := &sharedBuffer{}
 	t.Cleanup(func() {
 		if t.Failed() {
-			t.Logf("Penny's log:\n%s", logs)
+			t.Logf("Penny's log:\n%s", &p.logs)
 		}
 	})
-	log := slog.New(slog.NewJSONHandler(logs, nil))
+	log := slog.New(slog.NewJSONHandler(&p.logs, nil))
 	recorder := analytics.NewRecorder(pool, baseURL.Hostname(), zone, log)
 	linkService := links.NewService(pool, baseURL.Hostname(), zone)
 	handler, err := web.New(web.Options{
@@ -79,8 +83,13 @@ func newPennyWith(t *testing.T, pool *pgxpool.Pool, zone *time.Location, apiRate
 		defer cancel()
 		recorder.Stop(stopping)
 	})
+	p.handler = handler
 	p.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.requests.Add(1)
+		if instead := p.instead.Load(); instead != nil {
+			(*instead)(w, r)
+			return
+		}
 		handler.ServeHTTP(w, r)
 	})
 	p.Start()
@@ -100,6 +109,17 @@ func newPennyWith(t *testing.T, pool *pgxpool.Pool, zone *time.Location, apiRate
 	return p
 }
 
+// restart lets a Penny that was closed listen again on the address it had.
+func (p *penny) restart(t *testing.T) {
+	t.Helper()
+	listener, err := net.Listen("tcp", p.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Server = &httptest.Server{Listener: listener, Config: &http.Server{Handler: p.Config.Handler}}
+	p.Start()
+}
+
 // addUser adds someone who is not an admin.
 func (p *penny) addUser(t *testing.T, email string) users.User {
 	t.Helper()
@@ -117,6 +137,13 @@ func (p *penny) newKey(t *testing.T, owner users.User, scope string) string {
 		t.Fatal(err)
 	}
 	return whole
+}
+
+func (p *penny) exec(t *testing.T, statement string, args ...any) {
+	t.Helper()
+	if _, err := p.pool.Exec(t.Context(), statement, args...); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // number reads one number from the database.
@@ -175,7 +202,11 @@ type assistant struct {
 
 func (p *penny) connect(t *testing.T, key string) *assistant {
 	t.Helper()
-	c := newClient(Settings{Address: p.URL, Key: key})
+	return connectWith(t, newClient(Settings{Address: p.URL, Key: key}))
+}
+
+func connectWith(t *testing.T, c *client) *assistant {
+	t.Helper()
 	t.Cleanup(c.transport.CloseIdleConnections)
 	s, conn := session(t, c, tools)
 	return &assistant{s, conn}

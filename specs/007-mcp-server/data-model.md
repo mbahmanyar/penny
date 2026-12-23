@@ -35,7 +35,7 @@ Spaces around both are ignored. All problems are reported together.
 | Inputs wrong | `invalid_fields` |
 | Request not readable | `invalid_request`, `too_large`; also status 414 or 431 in any form, which a very long search text or tag causes |
 | Limit reached | `rate_limited`, with the seconds from `Retry-After` |
-| Not reachable | No connection, or no answer in time to a call that only reads |
+| Not reachable | No connection, or no answer in time to a call that only reads; for such a call also a status from 500 on that is not in the API's form, which a proxy or CDN sends when Penny is stopped |
 | Not Penny | A redirect, or an answer that is not in the API's form; also `not_found` for a tool without a link ID, which means a wrong host |
 | Error inside Penny | `internal` |
 | Result unknown | A create that got no complete answer after connecting; also one answered with 201 but not with a link, or with a status from 500 on that is not `internal` in the API's form |

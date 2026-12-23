@@ -170,6 +170,10 @@ func refused(r request, res *http.Response, text []byte) *failure {
 		return &failure{kind: resultUnknown}
 	}
 	if !readable {
+		if res.StatusCode >= http.StatusInternalServerError {
+			// This is what a proxy or CDN in front of Penny sends when Penny is stopped.
+			return &failure{kind: notReachable}
+		}
 		return &failure{kind: notPenny}
 	}
 	switch answer.Error.Code {

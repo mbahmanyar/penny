@@ -42,7 +42,8 @@ Based on the code as of 2026-12-23 and the source of the SDK at version 1.9.1.
   fields are passed on, with the tool's names.
 - **Rationale**: the API speaks to programmers ("Send an API key that works, as …"). The assistant needs to know what the person can do.
 - **Marked as an error in the result**, not as a protocol error, so that the assistant sees the text and can react.
-- **Not from Penny**: any answer that is not in the API's form, including redirects. Its content is never quoted.
+- **Not from Penny**: any answer below 500 that is not in the API's form, including redirects. From 500 on, a proxy or CDN probably answered
+  for a Penny that is stopped, so a call that only reads says "not reachable"; for a create, see "Unknown results". The content is never quoted.
 
 ## Unknown results
 
