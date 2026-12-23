@@ -58,7 +58,7 @@ func TestFailureTexts(t *testing.T) {
 		{"inside Penny", failure{kind: insidePenny},
 			"Something went wrong inside Penny. Try again in a moment. If it happens again, whoever runs Penny can look in its log.", ""},
 		{"result unknown", failure{kind: resultUnknown},
-			"The connection broke off, so it is not known whether the link was created. Look with list_links before trying again.", ""},
+			"Penny's answer did not arrive complete, so it is not known whether the link was created. Look with list_links before trying again.", ""},
 	} {
 		if tc.reads == "" {
 			tc.reads = tc.creates

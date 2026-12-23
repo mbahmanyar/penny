@@ -40,6 +40,10 @@ type failure struct {
 const (
 	missingUTM = "required. Work it out from what the person said, or ask."
 	badLinkID  = "send the ID of a link, a whole number. list_links shows it."
+	notText    = "send a text."
+	notWhole   = "send a whole number."
+	// badArguments is for all inputs together, under the name "arguments".
+	badArguments = "send one valid JSON object that has each input only once."
 )
 
 func unknownInput(name string) string {
@@ -86,7 +90,7 @@ func (f failure) text(creates bool) string {
 	case notPenny:
 		return "The address in PENNY_URL answered, but not as Penny's API. It may have moved, or a CDN may be blocking programs. Check PENNY_URL."
 	case resultUnknown:
-		return "The connection broke off, so it is not known whether the link was created. Look with list_links before trying again."
+		return "Penny's answer did not arrive complete, so it is not known whether the link was created. Look with list_links before trying again."
 	}
 	return "Something went wrong inside Penny. Try again in a moment. If it happens again, whoever runs Penny can look in its log."
 }
