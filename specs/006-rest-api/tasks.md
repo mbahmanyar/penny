@@ -193,10 +193,10 @@ than allowed.
 ## Phase 9: Final checks
 
 - [X] T047 Run `go mod tidy` and check that `go.mod` only moved `github.com/goccy/go-yaml` to the direct dependencies. Check that `internal/web/routes_test.go` passes with the new routes: the pages need a session, and the pages and `/api/` are 404 on another host
-- [ ] T048 [P] Have the `browser-check` subagent check the settings, new key, created key, revoke key, remove user and set-password link pages in light and dark at 360 pixels, by keyboard with visible focus, with an automated accessibility check and no console errors. Fix what it finds in `internal/web/static/` and `internal/web/templates/` (FR-037, SC-011)
-- [ ] T049 Follow every step of `specs/006-rest-api/quickstart.md`, from a fresh clone and on a copy of a 005 database, including the speed checks, the search for leaked keys and link passwords, and one run of a public OpenAPI linter from Docker on `internal/web/openapi.yaml` (SC-002 to SC-010). Left to the maintainer: loading the description into an API tool (row 19) and the timed first link (row 22, SC-001)
+- [X] T048 [P] Have the `browser-check` subagent check the settings, new key, created key, revoke key, remove user and set-password link pages in light and dark at 360 pixels, by keyboard with visible focus, with an automated accessibility check and no console errors. Fix what it finds in `internal/web/static/` and `internal/web/templates/` (FR-037, SC-011)
+- [X] T049 Follow every step of `specs/006-rest-api/quickstart.md`, from a fresh clone and on a copy of a 005 database, including the speed checks, the search for leaked keys and link passwords, and one run of a public OpenAPI linter from Docker on `internal/web/openapi.yaml` (SC-002 to SC-010). Left to the maintainer: loading the description into an API tool (row 19) and the timed first link (row 22, SC-001)
 - [X] T050 Compare the result with FR-001 to FR-037 in `specs/006-rest-api/spec.md` and fix any gap
-- [ ] T051 Run all checks under "Before merging" in `README.md` and see them pass
+- [X] T051 Run all checks under "Before merging" in `README.md` and see them pass
 
 ---
 
