@@ -29,6 +29,8 @@ var apiRoutes = []struct {
 	{http.MethodPatch, linksPath + "/:id", []ask{{body: `{"title": "New"}`}, {body: `{}`}, {body: `{"status": "active"}`},
 		{body: `{"password": null}`}, {body: `{"destination": "nope"}`}, {body: `{"slug": "new"}`}}},
 	{http.MethodDelete, linksPath + "/:id", []ask{{}}},
+	{http.MethodGet, linksPath + "/:id/stats", []ask{{query: "?range=7d"}, {query: "?range=nope"}, {query: "?range=custom"}}},
+	{http.MethodGet, linksPath + "/:id/qr", []ask{{query: "?format=png"}, {query: "?format=gif"}, {query: "?size=256"}}},
 }
 
 // wrongAsks are wrong at every address that reads this part of a request.

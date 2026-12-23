@@ -85,6 +85,7 @@ An empty `q`, `tag` or `status` means no filter, as in the dashboard. An empty `
 ## Figures
 
 `range` is `24h`, `7d`, `30d` (default), `90d` or `custom`. `custom` needs `from` and `to` as days (`2026-12-01`); other ranges refuse them.
+An empty `range` is refused.
 
 ```json
 {
@@ -110,7 +111,7 @@ An empty `q`, `tag` or `status` means no filter, as in the dashboard. An empty `
 ## QR code
 
 `format` is `svg` (default) or `png`. `size` is 256, 512 (default) or 1024, and only for `png`. The answer is `image/svg+xml` or `image/png`.
-The code contains `BASE_URL`; the description warns not to print it while that is not the final HTTPS address.
+An empty `format` or `size` is refused. The code contains `BASE_URL`; the description warns not to print it while that is not the final HTTPS address.
 
 ## Errors
 

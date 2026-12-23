@@ -169,6 +169,8 @@ func (s *Server) routes() {
 	api.GET("/links/:id", s.apiGetLink)
 	api.PATCH("/links/:id", s.requireWrite, s.apiChangeLink)
 	api.DELETE("/links/:id", s.requireWrite, s.apiDeleteLink)
+	api.GET("/links/:id/stats", s.apiLinkStats)
+	api.GET("/links/:id/qr", s.apiLinkQR)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.engine.ServeHTTP(w, r) }

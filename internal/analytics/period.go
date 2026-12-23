@@ -19,6 +19,12 @@ const (
 // lengths is how many days a range has, with today.
 var lengths = map[string]int{Range7Days: 7, Range30Days: 30, Range90Days: 90}
 
+// KnownRange reports whether a name is that of a range.
+func KnownRange(name string) bool {
+	_, ofDays := lengths[name]
+	return ofDays || name == Range24Hours || name == RangeCustom
+}
+
 // Range is what a person asks for. An unknown name counts as 30 days.
 type Range struct {
 	Name string

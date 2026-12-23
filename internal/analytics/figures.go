@@ -93,6 +93,13 @@ func (s *Service) OfLink(ctx context.Context, actor users.User, id int64, r Rang
 	})
 }
 
+// CheckRange returns what OfLink would refuse about a range, without reading
+// anything.
+func (s *Service) CheckRange(r Range) users.FieldErrors {
+	_, problems := r.period(s.now(), s.zone)
+	return problems
+}
+
 // ofLink reads something about the clicks on one link in a range, under the
 // rules of OfLink.
 func ofLink[T any](ctx context.Context, s *Service, actor users.User, id int64, r Range,
