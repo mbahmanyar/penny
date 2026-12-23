@@ -158,6 +158,11 @@ func (s *Server) routes() {
 	app.POST("/users/:id/reactivate", s.reactivateUser)
 	app.GET("/users/:id/remove", s.removeUserForm)
 	app.POST("/users/:id/remove", s.removeUser)
+
+	// Every route of the API belongs to this group, which asks for a key. One
+	// that changes something also needs requireWrite.
+	api := e.Group("/api/v1", s.requireKey)
+	api.POST("/links", s.requireWrite, s.apiCreateLink)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.engine.ServeHTTP(w, r) }
