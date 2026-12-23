@@ -181,6 +181,7 @@ const (
 	eventUserDeactivated     = "user_deactivated"
 	eventUserReactivated     = "user_reactivated"
 	eventAPIKeyCreated       = "api_key_created"
+	eventAPIKeyRevoked       = "api_key_revoked"
 )
 
 // audit records something done through the web pages.

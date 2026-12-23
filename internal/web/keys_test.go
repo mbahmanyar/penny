@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"penny/internal/db/dbtest"
 )
 
 var keyPattern = regexp.MustCompile(`penny_[A-Z2-7]{32}`)
@@ -135,4 +137,155 @@ func TestOnlySignedInPeopleCreateKeys(t *testing.T) {
 	if n := s.count("SELECT count(*) FROM api_keys"); n != 0 {
 		t.Errorf("%d keys were created", n)
 	}
+}
+
+// keyRows returns the rows of the list of keys, by the name of the key.
+func keyRows(t *testing.T, page string) (names []string, rows map[string]string) {
+	t.Helper()
+	rows = map[string]string{}
+	_, page, _ = strings.Cut(page, "<table>")
+	page, _, _ = strings.Cut(page, "</table>")
+	for _, row := range regexp.MustCompile(`(?s)<tr>\s*<td.*?</tr>`).FindAllString(page, -1) {
+		name := regexp.MustCompile(`<strong>(.*?)</strong>`).FindStringSubmatch(row)
+		if name == nil {
+			t.Fatalf("a row without a name: %s", row)
+		}
+		names = append(names, name[1])
+		rows[name[1]] = row
+	}
+	return names, rows
+}
+
+func TestSettingsListTheKeys(t *testing.T) {
+	// Five hours behind UTC, where midnight UTC is still the day before.
+	s := newSiteIn(t, testBase, dbtest.Pool(t), time.FixedZone("behind", -5*60*60))
+	admin := sessionCookie(t, s.post("/setup", s.setupValues()))
+	member := s.addUser(admin, "member@example.com", "user")
+	wantOnPage(t, "no keys", body(t, s.get("/app/settings", admin)), "You have no API keys.")
+
+	whole := map[string]string{
+		"Shop script": s.newKey(admin, keyValues("Shop script", "read-write", "2099-12-31")),
+		"<b>Old</b>":  s.newKey(admin, keyValues("<b>Old</b>", "read", "")),
+		"Unused":      s.newKey(admin, keyValues("Unused", "read", "")),
+	}
+	revoked := s.newKey(admin, keyValues("Revoked", "read", ""))
+	s.newKey(member, keyValues("Member's", "read", ""))
+	s.exec("UPDATE api_keys SET last_used_at = '2026-03-10 02:04:00+00' WHERE name = 'Shop script'")
+	s.exec("UPDATE api_keys SET expires_on = '2020-01-01' WHERE name = '<b>Old</b>'")
+	s.exec("UPDATE api_keys SET revoked_at = now() WHERE last4 = $1", revoked[len(revoked)-4:])
+
+	for what, res := range map[string]*http.Response{
+		"settings":                         s.get("/app/settings", admin),
+		"settings after a failed password": s.post("/app/settings/password", passwords("wrong password", "a different password"), admin),
+	} {
+		page := body(t, res)
+		names, rows := keyRows(t, page)
+		if got := strings.Join(names, ", "); got != "Unused, &lt;b&gt;Old&lt;/b&gt;, Shop script" {
+			t.Errorf("%s: the keys are %s", what, got)
+		}
+		for name, key := range whole {
+			wantOnPage(t, what, rows[htmlEscape(name)], key[len(key)-4:])
+			wantNotOnPage(t, what, page, key[len("penny_"):len(key)-4])
+		}
+		wantNotOnPage(t, what, page, "You have no API keys.")
+		wantOnPage(t, what, rows["Shop script"], "Read and write", ">31 Dec 2099<", ">9 Mar 2026, 21:04<", `href="/app/settings/keys/1/revoke"`)
+		wantNotOnPage(t, what, rows["Shop script"], "Expired", "No expiry", "Never used")
+		wantOnPage(t, what, rows["&lt;b&gt;Old&lt;/b&gt;"], ">1 Jan 2020<", "Expired", "Never used", `href="/app/settings/keys/2/revoke"`)
+		wantOnPage(t, what, rows["Unused"], "Read", "No expiry", "Never used")
+		wantNotOnPage(t, what, rows["Unused"], "Read and write", "Expired")
+	}
+	if names, _ := keyRows(t, body(t, s.get("/app/settings", member))); len(names) != 1 || names[0] != "Member&#39;s" {
+		t.Errorf("the member's keys are %q", names)
+	}
+}
+
+func TestSettingsSayThatKeysKeepWorking(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	page := body(t, s.get("/app/settings", admin))
+	const note = "API keys keep working; revoke them below."
+	_, rest, _ := strings.Cut(page, ">Change password</h2>")
+	password, rest, _ := strings.Cut(rest, "</section>")
+	wantOnPage(t, "change password", password, note)
+	_, rest, _ = strings.Cut(rest, ">Devices</h2>")
+	devices, rest, _ := strings.Cut(rest, "</section>")
+	wantOnPage(t, "log out everywhere", devices, note, "Log out everywhere")
+	wantOnPage(t, "below both", rest, ">API keys</h2>")
+}
+
+func TestRevokeKeyThroughThePages(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	whole := s.newKey(member, keyValues("Shop <script>", "read-write", ""))
+	s.newKey(admin, keyValues("Admin's", "read", ""))
+	const path = "/app/settings/keys/1/revoke"
+
+	res := s.get(path, member)
+	wantStatus(t, "confirmation", res, 200)
+	page := body(t, res)
+	wantOnPage(t, "confirmation", page, "Shop &lt;script&gt;", whole[len(whole)-4:], `<form method="post" action="`+path+`">`,
+		"cannot be undone", `href="/app/settings"`)
+	wantNotOnPage(t, "confirmation", page, whole[len("penny_"):len(whole)-4])
+
+	works := func() bool {
+		_, _, err := s.users.UserByKey(t.Context(), whole)
+		return err == nil
+	}
+	refused := func(what, id string, cookie *http.Cookie) {
+		t.Helper()
+		address := "/app/settings/keys/" + id + "/revoke"
+		wantStatus(t, "GET "+what, s.get(address, cookie), 404)
+		wantStatus(t, "POST "+what, s.post(address, nil, cookie), 404)
+	}
+	refused("a user's key as an admin", "1", admin)
+	refused("an admin's key as a user", "2", member)
+	for _, id := range []string{"99", "0", "-1", "abc", "99999999999999999999"} {
+		refused("key "+id, id, member)
+	}
+	r := s.postRequest(path, nil)
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	r.AddCookie(member)
+	wantStatus(t, "from another site", s.do(r), 403)
+	if !works() || s.count("SELECT count(*) FROM api_keys WHERE revoked_at IS NOT NULL") != 0 {
+		t.Fatal("a key was revoked without its owner's confirmation")
+	}
+
+	res = s.post(path, nil, member)
+	wantRedirect(t, "revoke", res, "/app/settings?done=revoked")
+	page = body(t, s.get(res.Header.Get("Location"), member))
+	wantOnPage(t, "after revoking", page, `role="status">The API key is revoked.`, "You have no API keys.")
+	wantNotOnPage(t, "after revoking", page, "Shop &lt;script&gt;")
+	if works() {
+		t.Error("the revoked key works")
+	}
+	refused("a revoked key", "1", member)
+	wantNotOnPage(t, "log", s.logs.String(), whole[len("penny_"):], "Shop <script>")
+}
+
+func TestRemovalSaysHowManyKeysStop(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	s.newKey(admin, keyValues("Admin's", "read", ""))
+	page := func() string { return body(t, s.get("/app/users/2/remove", admin)) }
+	wantNotOnPage(t, "no keys", page(), "API key")
+	s.newKey(member, keyValues("One", "read", ""))
+	wantOnPage(t, "one key", page(), "1 active API key stops working.")
+	s.newKey(member, keyValues("Two", "read", ""))
+	wantOnPage(t, "two keys", page(), "2 active API keys stop working.")
+	s.exec("UPDATE api_keys SET revoked_at = now() WHERE name = 'One'")
+	s.exec("UPDATE api_keys SET expires_on = '2020-01-01' WHERE name = 'Two'")
+	wantNotOnPage(t, "none is active", page(), "API key")
+}
+
+func TestNewPasswordLinkSaysThatKeysKeepWorking(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	res := s.post("/app/users", userValues("Someone", "member@example.com", "user"), admin)
+	wantStatus(t, "add user", res, 200)
+	page := body(t, res)
+	wantOnPage(t, "add user", page, "Set-password link for Someone")
+	wantNotOnPage(t, "add user", page, "API key")
+
+	res = s.post("/app/users/2/password-link", nil, admin)
+	wantStatus(t, "new link", res, 200)
+	wantOnPage(t, "new link", body(t, res), "This person's API keys keep working.",
+		"If someone else may have used the account, this person should check their keys after signing in.")
 }

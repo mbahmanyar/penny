@@ -7,6 +7,9 @@
     <input id="link" type="text" value="{{.Data.Link}}" readonly>
     <p class="hint">Send it to {{.Data.Account.Email}} yourself. It works once, for 72 hours.</p>
   </div>
+  {{- if not .Data.New}}
+  <p>This person's API keys keep working. If someone else may have used the account, this person should check their keys after signing in.</p>
+  {{- end}}
   <div class="actions">
     <button class="button needs-js" type="button" data-copy="{{.Data.Link}}">Copy link</button>
     <a class="button plain" href="/app/users">Back to users</a>

@@ -60,6 +60,11 @@ func TestResetPassword(t *testing.T) {
 			}
 			continue
 		}
+		for _, note := range []string{"API keys keep working", "check their keys in the settings after signing in"} {
+			if !strings.Contains(stderr.String(), note) {
+				t.Errorf("%s: stderr lacks %q: %q", tc.name, note, stderr.String())
+			}
+		}
 		link := regexp.MustCompile(`^https://links\.example\.com/set-password/([A-Za-z0-9_-]{43})\n$`).FindStringSubmatch(stdout.String())
 		if link == nil {
 			t.Fatalf("%s: stdout %q", tc.name, stdout.String())

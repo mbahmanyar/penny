@@ -28,15 +28,20 @@ func (s *Server) removeUserForm(c *gin.Context) {
 		return
 	}
 	actor, _ := currentUser(c)
-	n, err := s.links.CountOwned(c.Request.Context(), actor, u.ID)
+	owned, err := s.links.CountOwned(c.Request.Context(), actor, u.ID)
+	if err != nil {
+		s.refused(c, err)
+		return
+	}
+	keys, err := s.users.CountActiveKeys(c.Request.Context(), actor, u.ID)
 	if err != nil {
 		s.refused(c, err)
 		return
 	}
 	s.render(c, http.StatusOK, "user_remove.html", view{Title: "Remove user", Narrow: true, Data: struct {
-		Account users.User
-		Links   int
-	}{u, n}})
+		Account     users.User
+		Links, Keys int
+	}{u, owned, keys}})
 }
 
 func (s *Server) removeUser(c *gin.Context) {

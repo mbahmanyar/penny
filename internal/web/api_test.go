@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -333,4 +334,56 @@ func TestAPIErrorsHideTheInside(t *testing.T) {
 			t.Errorf("the log lacks %s", text)
 		}
 	}
+}
+
+// Whatever stops a key does so with the very next request, and nothing else
+// stops it.
+func TestWhatStopsAKey(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	create := func(name string) string { return s.newKey(member, keyValues(name, "read-write", "2099-12-31")) }
+	revoked, expired, key := create("Revoked"), create("Expired"), create("Script")
+	send := func(key string) *http.Response { return s.api(http.MethodPost, "/api/v1/links", key, oneLink) }
+	works := func(what, key string) {
+		t.Helper()
+		wantStatus(t, what, send(key), 201)
+	}
+	stopped := func(what, key string) {
+		t.Helper()
+		wantAPIError(t, what, send(key), 401, "invalid_key")
+	}
+	works("before revoking", revoked)
+	wantRedirect(t, "revoke", s.post("/app/settings/keys/1/revoke", nil, member), "/app/settings?done=revoked")
+	stopped("after revoking", revoked)
+
+	works("before its last day", expired)
+	s.exec("UPDATE api_keys SET expires_on = (now() AT TIME ZONE 'UTC')::date - 1 WHERE name = 'Expired'")
+	stopped("after its last day", expired)
+
+	works("another key", key)
+	const next = "a different password"
+	wantRedirect(t, "change the password", s.post("/app/settings/password", passwords(testPassword, next), member),
+		"/app/settings?done=password")
+	works("after a password change", key)
+	link := linkIn(t, s.post("/app/users/2/password-link", nil, admin))
+	works("after a new set-password link", key)
+	res := s.post(link, url.Values{"password": {testPassword}})
+	wantRedirect(t, "set a password", res, "/app")
+	works("after a password set by link", key)
+	wantRedirect(t, "log out everywhere", s.post("/app/settings/logout-everywhere", nil, sessionCookie(t, res)), "/login")
+	works("after logging out everywhere", key)
+
+	wantRedirect(t, "deactivate", s.post("/app/users/2/deactivate", nil, admin), "/app/users?done=deactivated")
+	stopped("after deactivating", key)
+	wantRedirect(t, "reactivate", s.post("/app/users/2/reactivate", nil, admin), "/app/users?done=reactivated")
+	works("after reactivating", key)
+	stopped("a revoked key after reactivating", revoked)
+	stopped("an expired key after reactivating", expired)
+
+	wantStatus(t, "create a link", s.api(http.MethodPost, "/api/v1/links", key,
+		`{"destination": "https://www.example.com/sale", "slug": "theirs"}`), 201)
+	wantRedirect(t, "remove", s.post("/app/users/2/remove", nil, admin), "/app/users?done=removed")
+	stopped("after removing the user", key)
+	wantRedirect(t, "their link", s.get("/theirs"), "https://www.example.com/sale")
+	wantOnPage(t, "the admin's links", body(t, s.get("/app", admin)), testBase+"/theirs")
 }

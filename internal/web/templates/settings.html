@@ -1,7 +1,7 @@
 {{define "content"}}
 <h1>Settings</h1>
-{{- if .Data.Changed}}
-<p class="notice good" role="status">Your password is changed. Your other devices are logged out.</p>
+{{- if .Data.Done}}
+<p class="notice good" role="status">{{.Data.Done}}</p>
 {{- end}}
 <section class="card">
   <h2>Your account</h2>
@@ -10,6 +10,7 @@
 </section>
 <section class="card">
   <h2>Change password</h2>
+  <p>This logs out your other devices. API keys keep working; revoke them below.</p>
   {{template "problems" .Data}}
   <form class="short" method="post" action="/app/settings/password">
     {{template "field" (.Data.Field "current_password" "Current password" "password" "current-password" "")}}
@@ -18,15 +19,41 @@
   </form>
 </section>
 <section class="card">
-  <h2>API keys</h2>
-  <p>A key lets a program act for you, on your own links only.</p>
-  <a class="button plain" href="/app/settings/keys/new">Create API key</a>
-</section>
-<section class="card">
   <h2>Devices</h2>
-  <p>Lost a device? This logs you out everywhere, including here.</p>
+  <p>Lost a device? This logs you out everywhere, including here. API keys keep working; revoke them below.</p>
   <form method="post" action="/app/settings/logout-everywhere">
     <button class="button danger" type="submit">Log out everywhere</button>
   </form>
+</section>
+<section class="card">
+  <h2>API keys</h2>
+  <p>A key lets a program act for you, on your own links only.</p>
+  {{- if .Data.Keys}}
+  <table>
+    <thead>
+      <tr><th scope="col">Name</th><th scope="col">May do</th><th scope="col">Last day</th><th scope="col">Last used</th><th scope="col">Action</th></tr>
+    </thead>
+    <tbody>
+      {{- range .Data.Keys}}
+      <tr>
+        <td class="long"><strong>{{.Name}}</strong><br><span class="muted">Ends in <code>{{.Last4}}</code></span></td>
+        <td>{{if .CanWrite}}Read and write{{else}}Read{{end}}</td>
+        <td>
+          {{- /* The last day is a day, not a moment, so it stays in its own zone. */ -}}
+          {{- with .ExpiresOn}}<span class="phone">Last day: </span><time datetime="{{.Format "2006-01-02"}}">{{.Format "2 Jan 2006"}}</time>
+          {{- else}}No expiry{{end}}
+          {{- if .Expired}} <span class="badge off">Expired</span>{{end}}</td>
+        <td>
+          {{- with .LastUsedAt}}<span class="phone">Last used: </span><time datetime="{{.UTC.Format "2006-01-02T15:04Z"}}">{{when .}}</time>
+          {{- else}}Never used{{end}}</td>
+        <td><a href="/app/settings/keys/{{.ID}}/revoke" aria-label="Revoke {{.Name}}, ending in {{.Last4}}">Revoke</a></td>
+      </tr>
+      {{- end}}
+    </tbody>
+  </table>
+  {{- else}}
+  <p>You have no API keys.</p>
+  {{- end}}
+  <p class="below"><a class="button plain" href="/app/settings/keys/new">Create API key</a></p>
 </section>
 {{end}}

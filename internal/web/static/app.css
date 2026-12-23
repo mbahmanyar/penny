@@ -220,6 +220,7 @@ a.badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
   table, tbody { display: block; }
   tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
   td { display: block; padding: var(--s1) 0; border: 0; }
+  .phone { display: inline; }
 }
 
 /* The list of links has more columns, so it needs a wider screen to be a table. */

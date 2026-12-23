@@ -11,11 +11,18 @@ import (
 
 type settingsData struct {
 	form
-	Changed bool
+	Done string
+	Keys []users.APIKey
+}
+
+// settingsDone are the messages that can follow a change.
+var settingsDone = map[string]string{
+	"password": "Your password is changed. Your other devices are logged out.",
+	"revoked":  "The API key is revoked.",
 }
 
 func (s *Server) settings(c *gin.Context) {
-	s.renderSettings(c, http.StatusOK, settingsData{Changed: c.Query("done") == "password"})
+	s.renderSettings(c, http.StatusOK, settingsData{Done: settingsDone[c.Query("done")]})
 }
 
 func (s *Server) changePassword(c *gin.Context) {
@@ -53,5 +60,11 @@ func (s *Server) logOutEverywhere(c *gin.Context) {
 }
 
 func (s *Server) renderSettings(c *gin.Context, status int, data settingsData) {
+	actor, _ := currentUser(c)
+	var err error
+	if data.Keys, err = s.users.ListKeys(c.Request.Context(), actor); err != nil {
+		s.fail(c, err)
+		return
+	}
 	s.render(c, status, "settings.html", view{Title: "Settings", Data: data})
 }

@@ -19,6 +19,7 @@ type userFormData struct {
 type linkData struct {
 	Account users.User
 	Link    string
+	New     bool // the account was just added, so it has no API keys
 }
 
 // userDone are the messages that can follow a change.
@@ -60,7 +61,7 @@ func (s *Server) addUser(c *gin.Context) {
 	case err != nil:
 		s.refused(c, err)
 	default:
-		s.renderLink(c, u, token)
+		s.renderLink(c, linkData{Account: u, New: true}, token)
 	}
 }
 
@@ -98,7 +99,7 @@ func (s *Server) newPasswordLink(c *gin.Context) {
 		s.refused(c, err)
 		return
 	}
-	s.renderLink(c, u, token)
+	s.renderLink(c, linkData{Account: u}, token)
 }
 
 func userInput(c *gin.Context) users.UserInput {
@@ -130,9 +131,9 @@ func (s *Server) renderUserForm(c *gin.Context, status int, data userFormData) {
 	s.render(c, status, "user_form.html", view{Title: title, Data: data})
 }
 
-func (s *Server) renderLink(c *gin.Context, u users.User, token string) {
-	s.render(c, http.StatusOK, "user_link.html", view{Title: "Set-password link",
-		Data: linkData{Account: u, Link: s.baseURL.String() + "/set-password/" + token}})
+func (s *Server) renderLink(c *gin.Context, data linkData, token string) {
+	data.Link = s.baseURL.String() + "/set-password/" + token
+	s.render(c, http.StatusOK, "user_link.html", view{Title: "Set-password link", Data: data})
 }
 
 // finish ends a change to a user.

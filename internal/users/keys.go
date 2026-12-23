@@ -128,6 +128,55 @@ func (s *Service) CreateKey(ctx context.Context, actor User, in KeyInput) (key A
 // keyTarget describes a key in the audit log.
 func keyTarget(name, last4 string) string { return name + " " + last4 }
 
+// ListKeys returns the person's own keys that are not revoked, newest first.
+func (s *Service) ListKeys(ctx context.Context, actor User) ([]APIKey, error) {
+	rows, err := s.queries.ListAPIKeys(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]APIKey, len(rows))
+	for i, row := range rows {
+		list[i] = s.fromKeyRow(row)
+	}
+	return list, nil
+}
+
+// GetKey returns one of the person's own keys. Someone else's looks the same as
+// a revoked or unknown one, for admins too.
+func (s *Service) GetKey(ctx context.Context, actor User, id int64) (APIKey, error) {
+	row, err := s.queries.GetAPIKey(ctx, sqlc.GetAPIKeyParams{ID: id, UserID: actor.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return APIKey{}, ErrNotFound
+	}
+	if err != nil {
+		return APIKey{}, err
+	}
+	return s.fromKeyRow(row), nil
+}
+
+// RevokeKey stops one of the person's own keys at once and for good.
+func (s *Service) RevokeKey(ctx context.Context, actor User, id int64) error {
+	return s.inTx(ctx, func(q *sqlc.Queries) error {
+		row, err := q.RevokeAPIKey(ctx, sqlc.RevokeAPIKeyParams{ID: id, UserID: actor.ID, RevokedAt: s.now()})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return audit(ctx, q, actor, eventAPIKeyRevoked, keyTarget(row.Name, row.Last4))
+	})
+}
+
+// CountActiveKeys returns how many keys of a user work, for an admin.
+func (s *Service) CountActiveKeys(ctx context.Context, actor User, userID int64) (int, error) {
+	if !actor.IsAdmin() {
+		return 0, ErrNotFound
+	}
+	n, err := s.queries.CountActiveAPIKeys(ctx, sqlc.CountActiveAPIKeysParams{UserID: userID, Today: s.today()})
+	return int(n), err
+}
+
 // UserByKey returns the person a key acts for, limited to their own links, and
 // the key. It returns ErrNotFound if the key does not work, whatever the reason.
 func (s *Service) UserByKey(ctx context.Context, whole string) (User, APIKey, error) {
