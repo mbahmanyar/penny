@@ -168,3 +168,112 @@ func TestOtherPeoplesExpiryAndPassword(t *testing.T) {
 		t.Error("someone without access changed the link")
 	}
 }
+
+// ownOnly is the same person as an API key lets them act.
+func ownOnly(u users.User) users.User {
+	u.OwnLinksOnly = true
+	return u
+}
+
+func TestOwnLinksOnlyHidesOtherPeoplesLinks(t *testing.T) {
+	s, admin, ali, _ := start(t)
+	create(t, s, admin, Input{Slug: "mine", Tags: "own"})
+	link := create(t, s, ali, Input{Slug: "alis", Tags: "secret"})
+	held := create(t, s, ali, Input{Slug: "held"})
+	check(t, "hold", s.Disable(t.Context(), admin, held.ID, "Old offer"))
+	limited := ownOnly(admin)
+
+	entries := count(t, s, "SELECT count(*) FROM audit_log")
+	for _, id := range []int64{link.ID, held.ID, 999999} {
+		var before string
+		if id != 999999 {
+			before = snapshot(t, s, id)
+		}
+		_, getErr := s.Get(t.Context(), limited, id)
+		for what, err := range map[string]error{
+			"get":         getErr,
+			"edit":        s.Edit(t.Context(), limited, id, Input{Destination: "https://example.com/other"}),
+			"bad edit":    s.Edit(t.Context(), limited, id, Input{}),
+			"disable":     s.Disable(t.Context(), limited, id, ""),
+			"bad disable": s.Disable(t.Context(), limited, id, "a\nb"),
+			"enable":      s.Enable(t.Context(), limited, id),
+			"delete":      s.Delete(t.Context(), limited, id),
+		} {
+			if !errors.Is(err, users.ErrNotFound) {
+				t.Errorf("link %d, %s: %v", id, what, err)
+			}
+		}
+		if id != 999999 && snapshot(t, s, id) != before {
+			t.Errorf("link %d changed", id)
+		}
+	}
+	if n := count(t, s, "SELECT count(*) FROM audit_log"); n != entries {
+		t.Error("a refused change was written to the audit log")
+	}
+
+	for _, f := range []Filter{{}, {Everyone: true}, {OwnerID: ali.ID}, {Everyone: true, OwnerID: ali.ID}} {
+		list, err := s.List(t.Context(), limited, f)
+		if err != nil || len(list.Links) != 1 || list.Links[0].Slug != "mine" || list.Total != 1 {
+			t.Errorf("%+v: lists %+v, %v", f, list, err)
+		}
+		if owner := f.Owner(limited); owner == nil || *owner != admin.ID {
+			t.Errorf("%+v: covers the links of %v", f, owner)
+		}
+		if tags, err := s.Tags(t.Context(), limited, f); err != nil || !slices.Equal(tags, []string{"own"}) {
+			t.Errorf("%+v: tags %v, %v", f, tags, err)
+		}
+	}
+	if got := slugs(t, s, limited, Filter{Everyone: true, Search: "alis"}); len(got) != 0 {
+		t.Errorf("found %v", got)
+	}
+	if n, err := s.CountOwned(t.Context(), limited, ali.ID); !errors.Is(err, users.ErrNotFound) || n != 0 {
+		t.Errorf("count: %d, %v", n, err)
+	}
+
+	// Without the mark, the same admin still reaches all of it.
+	if got := slugs(t, s, admin, Filter{Everyone: true}); !slices.Equal(got, []string{"held", "alis", "mine"}) {
+		t.Errorf("without the mark: %v", got)
+	}
+	if tags, err := s.Tags(t.Context(), admin, Filter{OwnerID: ali.ID}); err != nil || !slices.Equal(tags, []string{"secret"}) {
+		t.Errorf("tags without the mark: %v, %v", tags, err)
+	}
+	if n, err := s.CountOwned(t.Context(), admin, ali.ID); err != nil || n != 2 {
+		t.Errorf("count without the mark: %d, %v", n, err)
+	}
+	if err := s.Edit(t.Context(), admin, link.ID, Input{Destination: page}); !errors.Is(err, ErrOwnerOnly) {
+		t.Errorf("edit without the mark: %v", err)
+	}
+	check(t, "enable without the mark", s.Enable(t.Context(), admin, held.ID))
+}
+
+func TestOwnLinksOnlyManagesOwnLinks(t *testing.T) {
+	s, admin, ali, _ := start(t)
+	link := create(t, s, ali, Input{Slug: "sale"})
+	check(t, "hold", s.Disable(t.Context(), admin, link.ID, "Old offer"))
+	// Removing Ali moves the link, hold included, to the admin.
+	if _, err := s.pool.Exec(t.Context(), "UPDATE links SET user_id = $1 WHERE id = $2", admin.ID, link.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	limited := ownOnly(admin)
+	if moved := get(t, s, limited, link.ID); !moved.Held() || !moved.MayEnable(limited) || !moved.MayChange(limited) {
+		t.Errorf("moved link: %+v", moved)
+	}
+	check(t, "enable a held link", s.Enable(t.Context(), limited, link.ID))
+	if got := get(t, s, limited, link.ID); got.Held() || got.Disabled() {
+		t.Errorf("still off: %+v", got)
+	}
+	check(t, "disable", s.Disable(t.Context(), limited, link.ID, ""))
+	if get(t, s, limited, link.ID).Held() {
+		t.Error("switching off one's own link held it")
+	}
+	check(t, "edit", s.Edit(t.Context(), limited, link.ID, Input{Destination: "https://example.com/new"}))
+	check(t, "delete", s.Delete(t.Context(), limited, link.ID))
+
+	// The mark gives a user nothing: a hold stays closed to them.
+	held := create(t, s, ali, Input{})
+	check(t, "hold", s.Disable(t.Context(), admin, held.ID, ""))
+	if err := s.Enable(t.Context(), ownOnly(ali), held.ID); !errors.Is(err, ErrHeld) {
+		t.Errorf("enable by a user: %v", err)
+	}
+}

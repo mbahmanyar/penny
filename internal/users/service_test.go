@@ -50,3 +50,20 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+func TestSeesAllLinks(t *testing.T) {
+	for _, tc := range []struct {
+		user User
+		want bool
+	}{
+		{User{Role: RoleAdmin}, true},
+		{User{Role: RoleAdmin, OwnLinksOnly: true}, false},
+		{User{Role: RoleUser}, false},
+		{User{Role: RoleUser, OwnLinksOnly: true}, false},
+		{User{}, false},
+	} {
+		if got := tc.user.SeesAllLinks(); got != tc.want {
+			t.Errorf("%q, own links only %t: %t", tc.user.Role, tc.user.OwnLinksOnly, got)
+		}
+	}
+}

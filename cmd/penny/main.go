@@ -77,7 +77,7 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 		return err
 	}
 
-	service := users.NewService(pool)
+	service := users.NewService(pool, cfg.TimeZone)
 	setupToken, err := service.PrepareSetup(ctx)
 	if err != nil {
 		return err

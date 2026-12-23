@@ -160,7 +160,7 @@ func TestClicksMoveWithTheLinksOfARemovedUser(t *testing.T) {
 	everyones, everyonesFile := s.overview(t, admin, all, Range{}), lines(t, s.overviewFile(t, admin, all, Range{}))
 	saras := s.overview(t, sara, links.Filter{}, Range{})
 
-	if err := users.NewService(s.pool).RemoveUser(t.Context(), admin, ali.ID); err != nil {
+	if err := users.NewService(s.pool, time.UTC).RemoveUser(t.Context(), admin, ali.ID); err != nil {
 		t.Fatal(err)
 	}
 

@@ -188,9 +188,9 @@ func (s *Service) insert(ctx context.Context, actor users.User, slug string, lin
 	return fromRow(row, ""), nil
 }
 
-// Get returns one link, for its owner or an admin.
+// Get returns one link, for its owner or an admin who sees all links.
 func (s *Service) Get(ctx context.Context, actor users.User, id int64) (Link, error) {
-	row, err := s.queries.GetLink(ctx, sqlc.GetLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.IsAdmin()})
+	row, err := s.queries.GetLink(ctx, sqlc.GetLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.SeesAllLinks()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Link{}, users.ErrNotFound
 	}

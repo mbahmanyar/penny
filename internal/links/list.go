@@ -32,8 +32,8 @@ type Filter struct {
 	Status string
 	Sort   string
 	Page   int // from 1; a page past the end becomes the last one
-	// Everyone and OwnerID are for admins. Other people always get only their
-	// own links, and so do admins who set neither.
+	// Everyone and OwnerID are for admins who see all links. Other people always
+	// get only their own links, and so do admins who set neither.
 	Everyone bool
 	OwnerID  int64
 }
@@ -50,7 +50,7 @@ func (f Filter) Clean(actor users.User) Filter {
 		f.Sort = ""
 	}
 	f.Page = max(f.Page, 1)
-	if !actor.IsAdmin() {
+	if !actor.SeesAllLinks() {
 		f.Everyone, f.OwnerID = false, 0
 	}
 	if f.Everyone {
@@ -120,9 +120,10 @@ func (s *Service) Tags(ctx context.Context, actor users.User, f Filter) ([]strin
 	return s.queries.ListTags(ctx, f.Owner(actor))
 }
 
-// CountOwned returns how many links a user has, for an admin.
+// CountOwned returns how many links a user has, for an admin who sees all
+// links.
 func (s *Service) CountOwned(ctx context.Context, actor users.User, ownerID int64) (int, error) {
-	if !actor.IsAdmin() {
+	if !actor.SeesAllLinks() {
 		return 0, users.ErrNotFound
 	}
 	n, err := s.queries.CountLinks(ctx, sqlc.CountLinksParams{OwnerID: &ownerID})

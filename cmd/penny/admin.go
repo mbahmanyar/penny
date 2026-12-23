@@ -25,7 +25,7 @@ func resetPassword(ctx context.Context, email string, getenv func(string) string
 	}
 	defer pool.Close()
 
-	token, err := users.NewService(pool).RecoverAccount(ctx, email)
+	token, err := users.NewService(pool, cfg.TimeZone).RecoverAccount(ctx, email)
 	switch {
 	case errors.Is(err, users.ErrNotFound):
 		return errors.New("no account uses this email address")

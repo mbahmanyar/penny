@@ -64,7 +64,7 @@ func TestResetPassword(t *testing.T) {
 		if link == nil {
 			t.Fatalf("%s: stdout %q", tc.name, stdout.String())
 		}
-		if _, err := users.NewService(pool).UseLink(t.Context(), link[1], "correct horse battery"); err != nil {
+		if _, err := users.NewService(pool, time.UTC).UseLink(t.Context(), link[1], "correct horse battery"); err != nil {
 			t.Errorf("the link does not work: %v", err)
 		}
 	}

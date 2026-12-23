@@ -3,12 +3,13 @@ package users
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"penny/internal/db/dbtest"
 )
 
 func TestChangePassword(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
 	mine, err1 := s.SignIn(t.Context(), u.Email, goodPassword, here)
 	other, err2 := s.SignIn(t.Context(), u.Email, goodPassword, elsewhere)
@@ -47,7 +48,7 @@ func TestChangePassword(t *testing.T) {
 }
 
 func TestWrongCurrentPasswordsCountTowardsTheLimit(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
 	for range pairLimit {
 		_ = s.ChangePassword(t.Context(), u, "", "wrong password", newPassword, here)
@@ -58,7 +59,7 @@ func TestWrongCurrentPasswordsCountTowardsTheLimit(t *testing.T) {
 }
 
 func TestLogOutEverywhere(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u, someone := addUser(t, s, "a@example.com", RoleUser), addUser(t, s, "b@example.com", RoleUser)
 	for _, email := range []string{u.Email, u.Email, someone.Email} {
 		if _, err := s.SignIn(t.Context(), email, goodPassword, here); err != nil {

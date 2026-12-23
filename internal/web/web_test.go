@@ -55,7 +55,7 @@ func newSiteIn(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Locatio
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := users.NewService(pool)
+	service := users.NewService(pool, zone)
 	token, err := service.PrepareSetup(t.Context())
 	if err != nil {
 		t.Fatal(err)

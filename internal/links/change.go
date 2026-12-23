@@ -134,7 +134,7 @@ func (s *Service) change(ctx context.Context, actor users.User, id int64, onlyOw
 	fn func(*sqlc.Queries, sqlc.Link) (string, error)) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.queries.WithTx(tx)
-		row, err := q.LockLink(ctx, sqlc.LockLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.IsAdmin()})
+		row, err := q.LockLink(ctx, sqlc.LockLinkParams{ID: id, ActorID: actor.ID, IsAdmin: actor.SeesAllLinks()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return users.ErrNotFound
 		}

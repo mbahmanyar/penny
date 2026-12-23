@@ -677,7 +677,7 @@ func TestUnreadableClick(t *testing.T) {
 func TestRemovalBesideBatches(t *testing.T) {
 	pool := dbtest.Pool(t)
 	exec(t, pool, "INSERT INTO users (email, name, role, password_hash) VALUES ('admin@example.com', 'Admin', 'admin', 'x')")
-	service := users.NewService(pool)
+	service := users.NewService(pool, time.UTC)
 	admin := users.User{ID: 1, Role: users.RoleAdmin}
 	r := recordOn(t, pool, pool, time.Millisecond)
 	const each = 2000 // many, so that locking them takes a while
