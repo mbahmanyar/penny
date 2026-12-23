@@ -1,13 +1,17 @@
 package web
 
 import (
+	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -27,6 +31,7 @@ const (
 	unknownField  = "This field does not exist here, or cannot be set."
 	unknownParam  = "This query parameter does not exist here."
 	repeatedParam = "Send this query parameter only once."
+	badCursor     = "Send next_cursor from the page before, unchanged."
 )
 
 // readQuery reads the query, or ends the request if it is unreadable. It returns
@@ -47,6 +52,35 @@ func (s *Server) readQuery(c *gin.Context, known ...string) (query url.Values, p
 		}
 	}
 	return query, problems, true
+}
+
+// noParams is readQuery for an address without parameters. It ends the request if
+// there are any.
+func (s *Server) noParams(c *gin.Context) bool {
+	_, problems, ok := s.readQuery(c)
+	if ok && len(problems) > 0 {
+		s.apiError(c, codeInvalidFields, problems)
+	}
+	return ok && len(problems) == 0
+}
+
+// cursorText is a place in a list as programs send it back. It holds nothing
+// secret and is not signed: the list shows only the person's own links, wherever
+// it starts.
+func cursorText(at links.Mark) string {
+	return base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, "%d.%d", at.CreatedAt.UnixMicro(), at.ID))
+}
+
+// readCursor is the reverse of cursorText. It refuses a time that no link can
+// have and the database may not know.
+func readCursor(text string) (links.Mark, bool) {
+	decoded, err := base64.RawURLEncoding.DecodeString(text)
+	micros, id, _ := strings.Cut(string(decoded), ".")
+	created, timeErr := strconv.ParseInt(micros, 10, 64)
+	number, idErr := strconv.ParseInt(id, 10, 64)
+	at := links.Mark{CreatedAt: time.UnixMicro(created).UTC(), ID: number}
+	year := at.CreatedAt.Year()
+	return at, err == nil && timeErr == nil && idErr == nil && year >= 1 && year <= 9999
 }
 
 // sentFields are the parts of a JSON object. Reading one takes it out, so that
@@ -81,6 +115,14 @@ func (f sentFields) add(name, problem string) {
 	if name = f.prefix + name; f.problems[name] == "" {
 		f.problems[name] = problem
 	}
+}
+
+// refuseFields ends the request with everything that is wrong: what reading found, which
+// says more about a field, and what the rules of the service add.
+func (s *Server) refuseFields(c *gin.Context, found, rules users.FieldErrors) {
+	all := apiNames(rules)
+	maps.Copy(all, found)
+	s.apiError(c, codeInvalidFields, all)
 }
 
 // take returns a part, or nil if it was not sent.

@@ -165,6 +165,10 @@ func (s *Server) routes() {
 	// that changes something also needs requireWrite.
 	api := e.Group("/api/v1", s.requireKey)
 	api.POST("/links", s.requireWrite, s.apiCreateLink)
+	api.GET("/links", s.apiListLinks)
+	api.GET("/links/:id", s.apiGetLink)
+	api.PATCH("/links/:id", s.requireWrite, s.apiChangeLink)
+	api.DELETE("/links/:id", s.requireWrite, s.apiDeleteLink)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.engine.ServeHTTP(w, r) }

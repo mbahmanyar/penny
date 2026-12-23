@@ -5,7 +5,8 @@ Base address: `BASE_URL` and `/api/v1`. The OpenAPI description at `/api/openapi
 ## Every request
 
 - `Authorization: Bearer <key>`. Only `/api/openapi.yaml` works without it.
-- Bodies are JSON objects of at most 64 KB. Unknown fields and unknown or repeated query parameters are refused by name.
+- Bodies are JSON objects of at most 64 KB. Repeated names in an object and invalid UTF-8 make it unreadable. A body sent with `DELETE` is ignored.
+  Unknown fields and unknown or repeated query parameters are refused by name.
 - Answers are JSON in UTF-8, except QR codes and the description, and carry `Cache-Control: private, no-store`.
 - Times are RFC 3339. Those of links are in UTC; those of figures have the offset of the instance time zone.
 
@@ -59,7 +60,8 @@ Base address: `BASE_URL` and `/api/v1`. The OpenAPI description at `/api/openapi
 | `password` | Yes | Yes | 4 to 128 characters. `null` removes it; `""` is refused |
 | `status` | No | Yes | `active` or `disabled` |
 
-- In a change, a field that is not sent stays as it is, and `{}` changes nothing. `null` or `""` empties an optional field.
+- In a change, a field that is not sent stays as it is, and `{}` changes nothing. Only the fields that are sent are checked, so a stored
+  value that a newer setting would refuse, such as a destination on the host that is now `BASE_URL`, does not stop other changes. `null` or `""` empties an optional field.
 - `status: active` undoes disabling. An expired link still has the status `expired` afterwards.
 - `status: active` on a held link is refused with `link_held`, unless the key's owner is an admin.
 
@@ -78,6 +80,7 @@ Base address: `BASE_URL` and `/api/v1`. The OpenAPI description at `/api/openapi
 ```
 
 Newest first. `next_cursor` is `null` on the last page.
+An empty `q`, `tag` or `status` means no filter, as in the dashboard. An empty `limit` or `cursor` is refused.
 
 ## Figures
 

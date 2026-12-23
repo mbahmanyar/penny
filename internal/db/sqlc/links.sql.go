@@ -311,6 +311,91 @@ func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]ListLin
 	return items, nil
 }
 
+const listLinksAfter = `-- name: ListLinksAfter :many
+SELECT l.id, l.user_id, l.slug, l.destination, l.title, l.tags, l.utm, l.disabled_at, l.created_at, l.deleted_at, l.expires_at, l.fallback_url, l.password_hash, l.held_at, l.held_by, l.held_reason, l.click_count, u.name AS owner_name
+FROM links l
+JOIN users u ON u.id = l.user_id
+WHERE l.deleted_at IS NULL
+  AND ($1::bigint IS NULL OR l.user_id = $1)
+  AND ($2::text = '' OR strpos(l.slug, lower($2)) > 0
+       OR strpos(lower(l.title), lower($2)) > 0 OR strpos(lower(l.destination), lower($2)) > 0)
+  AND ($3::text = '' OR $3 = ANY (l.tags))
+  AND ($4::text = ''
+       OR ($4 = 'disabled' AND l.disabled_at IS NOT NULL)
+       OR ($4 = 'expired' AND l.disabled_at IS NULL AND l.expires_at <= $5::timestamptz)
+       OR ($4 = 'active' AND l.disabled_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > $5::timestamptz)))
+  AND ($6::timestamptz IS NULL
+       OR (l.created_at, l.id) < ($6::timestamptz, $7::bigint))
+ORDER BY l.created_at DESC, l.id DESC
+LIMIT $8::bigint
+`
+
+type ListLinksAfterParams struct {
+	OwnerID   *int64
+	Search    string
+	Tag       string
+	Status    string
+	Now       time.Time
+	AfterTime *time.Time
+	AfterID   int64
+	PageSize  int64
+}
+
+type ListLinksAfterRow struct {
+	Link      Link
+	OwnerName string
+}
+
+// The newest links after a given one, or from the start. The conditions are the
+// same as in ListLinks.
+func (q *Queries) ListLinksAfter(ctx context.Context, arg ListLinksAfterParams) ([]ListLinksAfterRow, error) {
+	rows, err := q.db.Query(ctx, listLinksAfter,
+		arg.OwnerID,
+		arg.Search,
+		arg.Tag,
+		arg.Status,
+		arg.Now,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLinksAfterRow
+	for rows.Next() {
+		var i ListLinksAfterRow
+		if err := rows.Scan(
+			&i.Link.ID,
+			&i.Link.UserID,
+			&i.Link.Slug,
+			&i.Link.Destination,
+			&i.Link.Title,
+			&i.Link.Tags,
+			&i.Link.Utm,
+			&i.Link.DisabledAt,
+			&i.Link.CreatedAt,
+			&i.Link.DeletedAt,
+			&i.Link.ExpiresAt,
+			&i.Link.FallbackUrl,
+			&i.Link.PasswordHash,
+			&i.Link.HeldAt,
+			&i.Link.HeldBy,
+			&i.Link.HeldReason,
+			&i.Link.ClickCount,
+			&i.OwnerName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTags = `-- name: ListTags :many
 SELECT DISTINCT unnest(tags)::text AS tag
 FROM links

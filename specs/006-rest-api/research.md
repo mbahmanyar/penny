@@ -40,8 +40,8 @@ Based on the code as of 2026-12-23. No new technology is introduced, so nothing 
 
 ## Partial changes
 
-- **Decision**: `links.Patch` takes only the fields that were sent. Under the row lock it puts them into the stored link, checks the
-  result and saves everything, status included, in one transaction. `Edit` becomes a patch with every field.
+- **Decision**: `links.Patch` takes only the fields that were sent, and checks only those. Under the row lock it puts them into the stored link, checks the
+  expiry and a hold again against that row, and saves everything, status included, in one transaction. `Edit` becomes a patch with every field.
 - **Rationale**: merging under the lock keeps two simultaneous changes to different fields. Sharing the code keeps the rules the same.
 - **Passwords**: a new one is checked and hashed before the lock is taken.
 - **Past expiry**: an unchanged expiry stays allowed, also when it was sent again. A changed one must be in the future.

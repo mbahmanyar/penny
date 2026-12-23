@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -72,11 +73,7 @@ func (s *Server) apiCreateLink(c *gin.Context) {
 	patch := fields.patch()
 	fields.refuseRest()
 	if len(problems) > 0 {
-		// Name everything at once. What reading found says more about a field.
-		for name, problem := range apiNames(s.links.Check(links.Link{}, slug, patch)) {
-			fields.add(name, problem)
-		}
-		s.apiError(c, codeInvalidFields, problems)
+		s.refuseFields(c, problems, s.links.Check(links.Link{}, slug, patch))
 		return
 	}
 	actor, _ := currentUser(c)
@@ -86,4 +83,97 @@ func (s *Server) apiCreateLink(c *gin.Context) {
 		return
 	}
 	s.sendJSON(c, http.StatusCreated, s.linkAnswer(link))
+}
+
+func (s *Server) apiListLinks(c *gin.Context) {
+	query, problems, ok := s.readQuery(c, "q", "tag", "status", "limit", "cursor")
+	if !ok {
+		return
+	}
+	filter := links.Filter{Search: query.Get("q"), Tag: query.Get("tag"), Status: query.Get("status")}
+	limit := links.PageSize
+	if query.Has("limit") {
+		var err error
+		if limit, err = strconv.Atoi(query.Get("limit")); err != nil {
+			limit = 0 // the service says which numbers are allowed
+		}
+	}
+	var after *links.Mark
+	if query.Has("cursor") {
+		at, ok := readCursor(query.Get("cursor"))
+		if after = &at; !ok && problems["cursor"] == "" {
+			problems["cursor"] = badCursor
+		}
+	}
+	if len(problems) > 0 {
+		s.refuseFields(c, problems, links.CheckList(filter.Status, limit))
+		return
+	}
+	actor, _ := currentUser(c)
+	list, next, err := s.links.ListAfter(c.Request.Context(), actor, filter, after, limit)
+	if err != nil {
+		s.apiRefused(c, err)
+		return
+	}
+	answer := struct {
+		Links      []linkAnswer `json:"links"`
+		NextCursor *string      `json:"next_cursor"`
+	}{Links: make([]linkAnswer, len(list))}
+	for i, link := range list {
+		answer.Links[i] = s.linkAnswer(link)
+	}
+	if next != nil {
+		text := cursorText(*next)
+		answer.NextCursor = &text
+	}
+	s.sendJSON(c, http.StatusOK, answer)
+}
+
+func (s *Server) apiGetLink(c *gin.Context) {
+	if link, ok := s.pathLink(c); ok && s.noParams(c) {
+		s.sendJSON(c, http.StatusOK, s.linkAnswer(link))
+	}
+}
+
+// apiChangeLink looks the link up before it reads the request, so that a link that
+// may not be seen is "not found" whatever was sent.
+func (s *Server) apiChangeLink(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok {
+		return
+	}
+	_, problems, ok := s.readQuery(c)
+	if !ok {
+		return
+	}
+	fields, ok := s.readBody(c, problems)
+	if !ok {
+		return
+	}
+	patch := fields.patch()
+	fields.refuseRest()
+	if len(problems) > 0 {
+		s.refuseFields(c, problems, s.links.Check(link, "", patch))
+		return
+	}
+	actor, _ := currentUser(c)
+	link, err := s.links.Patch(c.Request.Context(), actor, link.ID, patch)
+	if err != nil {
+		s.apiRefused(c, err)
+		return
+	}
+	s.sendJSON(c, http.StatusOK, s.linkAnswer(link))
+}
+
+func (s *Server) apiDeleteLink(c *gin.Context) {
+	link, ok := s.pathLink(c)
+	if !ok || !s.noParams(c) {
+		return
+	}
+	actor, _ := currentUser(c)
+	if err := s.links.Delete(c.Request.Context(), actor, link.ID); err != nil {
+		s.apiRefused(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

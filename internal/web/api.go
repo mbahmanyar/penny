@@ -24,6 +24,7 @@ const (
 	codeReadOnlyKey    = "read_only_key"
 	codeNotFound       = "not_found"
 	codeSlugTaken      = "slug_taken"
+	codeLinkHeld       = "link_held"
 	codeTooLarge       = "too_large"
 	codeInvalidFields  = "invalid_fields"
 	codeInternal       = "internal"
@@ -39,6 +40,7 @@ var apiErrors = map[string]struct {
 	codeReadOnlyKey:    {http.StatusForbidden, "This key may only read. Use one that may read and write."},
 	codeNotFound:       {http.StatusNotFound, "There is nothing here, or you do not have access to it."},
 	codeSlugTaken:      {http.StatusConflict, "This slug is already taken. Choose another one."},
+	codeLinkHeld:       {http.StatusConflict, "An admin switched this link off. Ask an admin to switch it on."},
 	codeTooLarge:       {http.StatusRequestEntityTooLarge, "The body is larger than 64 KB."},
 	codeInvalidFields:  {http.StatusUnprocessableEntity, "Some fields are not valid."},
 	codeInternal:       {http.StatusInternalServerError, "Something went wrong. Please try again in a moment."},
@@ -89,6 +91,8 @@ func (s *Server) apiRefused(c *gin.Context, err error) {
 		s.apiError(c, codeSlugTaken, nil)
 	case errors.As(err, &problems):
 		s.apiError(c, codeInvalidFields, apiNames(problems))
+	case errors.Is(err, links.ErrHeld):
+		s.apiError(c, codeLinkHeld, nil)
 	case errors.Is(err, users.ErrNotFound):
 		s.apiError(c, codeNotFound, nil)
 	default:
