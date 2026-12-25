@@ -7,8 +7,22 @@ package sqlc
 import (
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"penny/internal/destination"
 )
+
+type ApiKey struct {
+	ID         int64
+	UserID     int64
+	Name       string
+	KeyHash    []byte
+	Last4      string
+	Scope      string
+	ExpiresOn  *time.Time
+	LastUsedAt *time.Time
+	RevokedAt  *time.Time
+	CreatedAt  time.Time
+}
 
 type AuditLog struct {
 	ID     int64
@@ -19,17 +33,38 @@ type AuditLog struct {
 	Ts     time.Time
 }
 
+type Click struct {
+	ID             pgtype.UUID
+	LinkID         int64
+	Ts             time.Time
+	Country        string
+	Device         string
+	Os             string
+	Browser        string
+	ReferrerDomain string
+	IsQr           bool
+	IsBot          bool
+	VisitorHash    []byte
+}
+
 type Link struct {
-	ID          int64
-	UserID      int64
-	Slug        string
-	Destination string
-	Title       string
-	Tags        []string
-	Utm         destination.UTM
-	DisabledAt  *time.Time
-	CreatedAt   time.Time
-	DeletedAt   *time.Time
+	ID           int64
+	UserID       int64
+	Slug         string
+	Destination  string
+	Title        string
+	Tags         []string
+	Utm          destination.UTM
+	DisabledAt   *time.Time
+	CreatedAt    time.Time
+	DeletedAt    *time.Time
+	ExpiresAt    *time.Time
+	FallbackUrl  string
+	PasswordHash *string
+	HeldAt       *time.Time
+	HeldBy       *int64
+	HeldReason   string
+	ClickCount   int64
 }
 
 type PasswordToken struct {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"penny/internal/db/dbtest"
 	"penny/internal/destination"
@@ -19,7 +20,7 @@ const page = "https://example.com/page"
 // start returns a service with an admin (ID 1) and two users.
 func start(t *testing.T) (s *Service, admin, ali, sara users.User) {
 	t.Helper()
-	s = NewService(dbtest.Pool(t), "links.example.com")
+	s = NewService(dbtest.Pool(t), "links.example.com", time.UTC)
 	add := func(name, role string) users.User {
 		u := users.User{Name: name, Role: role}
 		if err := s.pool.QueryRow(t.Context(), "INSERT INTO users (email, name, role) VALUES ($1, $2, $3) RETURNING id",
@@ -174,9 +175,95 @@ func TestFollowUnknown(t *testing.T) {
 	}
 }
 
+func TestVisitsSayWhichLinkToCount(t *testing.T) {
+	s, _, ali, _ := start(t)
+	atFixedTime(s)
+	const fallback = "https://example.com/fallback"
+	create(t, s, ali, Input{Slug: "first"})
+	sale := create(t, s, ali, Input{Slug: "sale", Expires: "2027-01-03T19:00", Fallback: fallback})
+	for _, tc := range []struct {
+		what string
+		now  time.Time
+		want Arrival
+	}{
+		{"before the expiry", fixedNow, Arrival{Address: page, LinkID: sale.ID}},
+		{"after the expiry", fixedNow.Add(24 * time.Hour), Arrival{Address: fallback}},
+	} {
+		s.now = func() time.Time { return tc.now }
+		for _, slug := range []string{"sale", "SALE"} {
+			if got, err := s.Visit(t.Context(), slug, ""); err != nil || got != tc.want {
+				t.Errorf("%s: a visit to %s gives %+v, %v; want %+v", tc.what, slug, got, err, tc.want)
+			}
+			if got, _, err := s.Unlock(t.Context(), slug, "", visitorHere); err != nil || got != tc.want {
+				t.Errorf("%s: unlocking %s gives %+v, %v; want %+v", tc.what, slug, got, err, tc.want)
+			}
+		}
+	}
+	if got, err := s.Visit(t.Context(), "unknown", ""); got != (Arrival{}) || !errors.Is(err, users.ErrNotFound) {
+		t.Errorf("an unknown link: %+v, %v", got, err)
+	}
+}
+
 func TestCreateForARemovedOwner(t *testing.T) {
 	s, _, _, _ := start(t)
 	if _, err := s.Create(t.Context(), users.User{ID: 99}, Input{Destination: page}); !errors.Is(err, users.ErrNotFound) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	now := time.Date(2027, 1, 3, 18, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	for _, tc := range []struct {
+		name string
+		link Link
+		want string
+	}{
+		{"plain", Link{}, StatusActive},
+		{"expires in a minute", Link{ExpiresAt: at(time.Minute)}, StatusActive},
+		{"expires right now", Link{ExpiresAt: at(0)}, StatusExpired},
+		{"expired a minute ago", Link{ExpiresAt: at(-time.Minute)}, StatusExpired},
+		{"disabled", Link{DisabledAt: at(-time.Hour)}, StatusDisabled},
+		{"disabled and expired", Link{DisabledAt: at(-time.Hour), ExpiresAt: at(-time.Minute)}, StatusDisabled},
+		{"with a password", Link{HasPassword: true}, StatusActive},
+	} {
+		if got := tc.link.Status(now); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMayChangeAndMayEnable(t *testing.T) {
+	owner := users.User{ID: 2, Role: users.RoleUser}
+	adminOwner := users.User{ID: 2, Role: users.RoleAdmin}
+	admin := users.User{ID: 1, Role: users.RoleAdmin}
+	other := users.User{ID: 3, Role: users.RoleUser}
+	off := time.Date(2027, 1, 3, 18, 0, 0, 0, time.UTC)
+	plain := Link{OwnerID: 2, DisabledAt: &off}
+	held := Link{OwnerID: 2, DisabledAt: &off, HeldAt: &off}
+	for _, tc := range []struct {
+		name                    string
+		actor                   users.User
+		link                    Link
+		change, mayEnable, hold bool
+	}{
+		{"owner", owner, plain, true, true, false},
+		{"owner, held", owner, held, true, false, false},
+		{"owner who is admin", adminOwner, plain, true, true, false},
+		{"owner who is admin, held", adminOwner, held, true, true, false},
+		{"admin", admin, plain, false, true, true},
+		{"admin, held", admin, held, false, true, false},
+		{"other user", other, plain, false, true, false}, // Get hides the link from them first
+		{"other user, held", other, held, false, false, false},
+	} {
+		if got := tc.link.MayChange(tc.actor); got != tc.change {
+			t.Errorf("%s: MayChange = %v", tc.name, got)
+		}
+		if got := tc.link.MayEnable(tc.actor); got != tc.mayEnable {
+			t.Errorf("%s: MayEnable = %v", tc.name, got)
+		}
+		if got := tc.link.MayHold(tc.actor); got != tc.hold {
+			t.Errorf("%s: MayHold = %v", tc.name, got)
+		}
 	}
 }

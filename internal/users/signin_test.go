@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"penny/internal/db/dbtest"
+	"penny/internal/password"
 )
 
 func TestSignIn(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
 	session, err := s.SignIn(t.Context(), "  A@Example.com ", goodPassword, here)
 	if err != nil {
@@ -27,7 +28,7 @@ func TestSignIn(t *testing.T) {
 }
 
 func TestFailedSignInsLookTheSame(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	addUser(t, s, "a@example.com", RoleUser)
 	addUser(t, s, "gone@example.com", RoleUser)
 	addUser(t, s, "new@example.com", RoleUser)
@@ -37,9 +38,9 @@ func TestFailedSignInsLookTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	var hashes atomic.Int32
-	derive := s.hasher.derive
-	s.hasher.derive = func(p, salt []byte, passes, memory uint32, threads uint8, size uint32) []byte {
-		if passes != argonPasses || memory != argonMemory {
+	derive := s.hasher.Derive
+	s.hasher.Derive = func(p, salt []byte, passes, memory uint32, threads uint8, size uint32) []byte {
+		if passes != password.Passes || memory != password.Memory {
 			t.Errorf("a cheaper hash was used: %d passes, %d KiB", passes, memory)
 		}
 		hashes.Add(1)
@@ -66,7 +67,7 @@ func TestFailedSignInsLookTheSame(t *testing.T) {
 }
 
 func TestSignInLimitAndItsAuditEntry(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
 	for _, email := range []string{"a@example.com", "typed-secret@example.com"} {
 		for range 8 {
@@ -94,7 +95,7 @@ func TestSignInLimitAndItsAuditEntry(t *testing.T) {
 }
 
 func TestSignInStopsWhenTheVisitorLeaves(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for range pairLimit + 1 {
@@ -105,7 +106,7 @@ func TestSignInStopsWhenTheVisitorLeaves(t *testing.T) {
 }
 
 func TestSignInLimitEnds(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	addUser(t, s, "a@example.com", RoleUser)
 	start := time.Now()
 	s.now = func() time.Time { return start }
@@ -119,10 +120,10 @@ func TestSignInLimitEnds(t *testing.T) {
 }
 
 func TestPasswordResetDuringSignIn(t *testing.T) {
-	s := NewService(dbtest.Pool(t))
+	s := NewService(dbtest.Pool(t), time.UTC)
 	u := addUser(t, s, "a@example.com", RoleUser)
-	derive, reset := s.hasher.derive, false
-	s.hasher.derive = func(p, salt []byte, passes, memory uint32, threads uint8, size uint32) []byte {
+	derive, reset := s.hasher.Derive, false
+	s.hasher.Derive = func(p, salt []byte, passes, memory uint32, threads uint8, size uint32) []byte {
 		key := derive(p, salt, passes, memory, threads, size)
 		if !reset { // the old password is right, but it is replaced before the session starts
 			reset = true

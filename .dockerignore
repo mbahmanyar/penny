@@ -5,7 +5,6 @@ docs
 specs
 .env
 .env.*
-*.mmdb
 *.exe
 *.test
 *.out

@@ -23,7 +23,7 @@ func TestChangesApplyToTheNextVisit(t *testing.T) {
 		t.Errorf("after the edit: %+v, %v", got, err)
 	}
 	for range 2 { // the second time changes nothing
-		check(t, "disable", s.Disable(t.Context(), ali, link.ID))
+		check(t, "disable", s.Disable(t.Context(), ali, link.ID, ""))
 		follow("disabled", "", ErrDisabled)
 	}
 	for range 2 {
@@ -38,7 +38,7 @@ func TestChangesApplyToTheNextVisit(t *testing.T) {
 	for what, err := range map[string]error{
 		"edit":     s.Edit(t.Context(), ali, link.ID, Input{Destination: page}),
 		"bad edit": s.Edit(t.Context(), ali, link.ID, Input{}),
-		"disable":  s.Disable(t.Context(), ali, link.ID),
+		"disable":  s.Disable(t.Context(), ali, link.ID, ""),
 		"enable":   s.Enable(t.Context(), ali, link.ID),
 		"delete":   s.Delete(t.Context(), ali, link.ID),
 	} {

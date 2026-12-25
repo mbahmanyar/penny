@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/links"
 	"penny/internal/users"
 )
 
@@ -21,6 +23,7 @@ type view struct {
 	Title   string
 	Narrow  bool
 	Visitor bool // for people who follow a short link: no way into the dashboard
+	Chart   bool // the page draws a chart, which needs uPlot
 	User    *users.User
 	Data    any
 }
@@ -37,6 +40,8 @@ type field struct {
 
 	Optional bool
 	List     string // the ID of a list of suggestions
+	Max      int    // the most characters, or 0 for no limit
+	Step     string // for a date and time: "60" means whole minutes
 }
 
 // Field prepares one input. A password is never sent back to the browser.
@@ -55,6 +60,20 @@ func (f form) Optional(name, label, hint string) field {
 	return out
 }
 
+// Moment is an optional date and time, to the minute.
+func (f form) Moment(name, label, hint string) field {
+	out := f.Optional(name, label, hint)
+	out.Type, out.Step = "datetime-local", "60"
+	return out
+}
+
+// Day is an optional date.
+func (f form) Day(name, label, hint string) field {
+	out := f.Optional(name, label, hint)
+	out.Type = "date"
+	return out
+}
+
 // Suggest is Optional with a list of suggestions.
 func (f form) Suggest(name, label, hint, list string) field {
 	out := f.Optional(name, label, hint)
@@ -62,11 +81,21 @@ func (f form) Suggest(name, label, hint, list string) field {
 	return out
 }
 
-func parseTemplates(assets *assets, shortAddress func(string) string) (map[string]*template.Template, error) {
+// timeFormat is how dates and times appear on pages, in the instance time zone.
+const timeFormat = "2 Jan 2006, 15:04"
+
+func parseTemplates(assets *assets, shortAddress func(string) string, zone *time.Location) (map[string]*template.Template, error) {
 	base, err := template.New("layout.html").Funcs(template.FuncMap{
 		"asset": assets.url, "hasAsset": assets.has, "logo": assets.logo, "short": shortAddress,
+		// when shows a moment in the instance time zone.
+		"when": func(t time.Time) string { return t.In(zone).Format(timeFormat) },
+		"day":  func(t time.Time) string { return t.In(zone).Format("2 Jan 2006") },
+		// isoDay is the same day for a <time> element.
+		"isoDay": func(t time.Time) string { return t.In(zone).Format(time.DateOnly) },
+		"zone":   zone.String,
+		"status": func(l links.Link) string { return l.Status(time.Now()) },
 	}).
-		ParseFS(templateFiles, "templates/layout.html", "templates/partials.html")
+		ParseFS(templateFiles, "templates/layout.html", "templates/partials.html", "templates/figures.html")
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +106,7 @@ func parseTemplates(assets *assets, shortAddress func(string) string) (map[strin
 	pages := make(map[string]*template.Template)
 	for _, entry := range names {
 		name := entry.Name()
-		if name == "layout.html" || name == "partials.html" {
+		if name == "layout.html" || name == "partials.html" || name == "figures.html" {
 			continue
 		}
 		page, err := base.Clone()
@@ -106,8 +135,13 @@ func (s *Server) render(c *gin.Context, status int, page string, v view) {
 	c.Data(status, "text/html; charset=utf-8", body.Bytes())
 }
 
-// errorPage ends the request with a short explanation.
+// errorPage ends the request with a short explanation. Under /api/, it is an
+// error for programs instead.
 func (s *Server) errorPage(c *gin.Context, status int, title, text string) {
+	if isAPI(c) {
+		s.apiError(c, apiCodeFor(status), nil)
+		return
+	}
 	c.Abort()
 	s.render(c, status, "error.html", view{Title: title, Narrow: true, Data: text})
 }
@@ -124,6 +158,10 @@ func (s *Server) visitorPage(c *gin.Context, status int, title, text string) {
 
 // unknownPage answers for addresses that are neither a page nor a short link.
 func (s *Server) unknownPage(c *gin.Context) {
+	if isAPI(c) {
+		s.apiError(c, codeNotFound, nil)
+		return
+	}
 	s.visitorPage(c, http.StatusNotFound, "Page not found", "There is nothing at this address. Check it for typing mistakes.")
 }
 

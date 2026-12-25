@@ -7,6 +7,8 @@ metadata:
   author: "github-spec-kit"
   source: "templates/commands/specify.md"
 user-invocable: true
+model: opus
+effort: high
 disable-model-invocation: false
 ---
 

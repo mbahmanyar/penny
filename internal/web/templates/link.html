@@ -1,0 +1,116 @@
+{{define "content"}}
+{{- $d := .Data}}{{$l := $d.Link}}{{$path := printf "/app/links/%d" $l.ID}}
+<div class="head">
+  <h1 class="wrap">{{if $l.Title}}{{$l.Title}}{{else}}{{$l.Slug}}{{end}}</h1>
+  {{template "link-status" (status $l)}}
+</div>
+{{- if $d.Done}}
+<p class="notice good" role="status">{{$d.Done}}</p>
+{{- end}}
+{{- if $d.Held}}
+<p class="notice wrap" role="note">{{$d.Held}}{{with $l.HeldReason}}<br>{{.}}{{end}}</p>
+{{- end}}
+<section class="card">
+  <div class="field">
+    <label for="short">Short address</label>
+    <input id="short" type="text" value="{{short $l.Slug}}" readonly aria-describedby="short-note">
+    <p class="hint" id="short-note">This address cannot be changed.{{if not $d.Own}} Only {{$l.OwnerName}} can change this link.{{end}}</p>
+  </div>
+  <div class="actions">
+    <button class="button needs-js" type="button" data-copy="{{short $l.Slug}}">Copy address</button>
+    {{- if $d.Own}}
+    <a class="button plain" href="{{$path}}/edit">Edit</a>
+    {{- end}}
+  </div>
+  <p id="copy-status" class="below" role="status"></p>
+</section>
+<section class="card">
+  <h2>Where it leads</h2>
+  <dl class="facts">
+    <dt>Visitors arrive at</dt>
+    <dd class="wrap">{{$d.Address}}</dd>
+    {{- if $l.Tags}}
+    <dt>Tags</dt>
+    <dd>{{range $l.Tags}}<a class="badge off" href="/app?tag={{.}}">{{.}}</a> {{end}}</dd>
+    {{- end}}
+    {{- if $l.HasPassword}}
+    <dt>Password</dt>
+    <dd>Set. Visitors must enter it, once a day per browser.</dd>
+    {{- end}}
+    {{- if $l.ExpiresAt}}
+    <dt>{{if eq (status $l) "expired"}}Expired{{else}}Expires{{end}}</dt>
+    <dd>{{when $l.ExpiresAt}} ({{zone}})</dd>
+    {{- end}}
+    {{- if $l.FallbackURL}}
+    <dt>After it expires</dt>
+    <dd class="wrap">{{$l.FallbackURL}}{{if not $l.ExpiresAt}}<br><span class="muted">{{$d.FallbackAlone}}</span>{{end}}</dd>
+    {{- end}}
+    <dt>Created</dt>
+    <dd>{{when $l.CreatedAt}}</dd>
+  </dl>
+</section>
+<section class="card">
+  <h2>Clicks</h2>
+  <form class="filters range" method="get" action="{{$path}}">
+    {{- template "range-fields" $d.Stats}}
+    <button class="button plain" type="submit">Show</button>
+  </form>
+  {{- with $d.Stats.Figures}}
+  {{- template "figures" .}}
+  {{- end}}
+</section>
+<section class="card">
+  <h2 id="qr-title">QR code</h2>
+  {{- with $d.Warning}}
+  <p class="notice bad" role="note">{{.}}</p>
+  {{- end}}
+  <p>Scans lead to the short address, so changing where the link leads never changes the code.</p>
+  <img class="qr" src="{{$path}}/qr" width="256" height="256" alt="QR code for {{$d.QRText}}">
+  <p class="hint">Download for print:</p>
+  <div class="actions">
+    <a class="button plain" href="{{$path}}/qr?download=1">SVG</a>
+    {{- range $d.Sizes}}
+    <a class="button plain" href="{{$path}}/qr?format=png&amp;size={{.}}&amp;download=1">PNG {{.}} px</a>
+    {{- end}}
+  </div>
+</section>
+<section class="card">
+  <h2>Stop this link</h2>
+  <p>
+    {{- if and $l.Disabled (not $d.MayEnable)}}Visitors see that this link is no longer available. Only an admin can enable it again. You can still edit or delete it.
+    {{- else if and $l.Disabled $d.AskReason}}Visitors see that this link is no longer available. You can enable it, or keep it off so that only an admin can enable it.
+    {{- else if $l.Disabled}}Visitors see that this link is no longer available. You can enable it again at any time.
+    {{- else if $d.AskReason}}Disabling can be undone. Until an admin enables it again, {{$l.OwnerName}} cannot switch it on.
+    {{- else}}Disabling can be undone. Deleting cannot, and the short address can never be used again.{{end -}}
+  </p>
+  {{- if $d.AskReason}}
+  <form method="post" action="{{$path}}/disable">
+    <input type="hidden" name="back" value="{{$path}}">
+    {{- template "field" $d.ReasonField}}
+    <div class="actions">
+      <button class="button plain" type="submit">{{if $l.Disabled}}Keep off{{else}}Disable{{end}}</button>
+      {{- if $l.Disabled}}
+      <button class="button plain" type="submit" formaction="{{$path}}/enable">Enable</button>
+      {{- end}}
+    </div>
+  </form>
+  {{- else}}
+  <div class="actions">
+    {{- if not $l.Disabled}}
+    <form method="post" action="{{$path}}/disable">
+      <input type="hidden" name="back" value="{{$path}}">
+      <button class="button plain" type="submit">Disable</button>
+    </form>
+    {{- else if $d.MayEnable}}
+    <form method="post" action="{{$path}}/enable">
+      <input type="hidden" name="back" value="{{$path}}">
+      <button class="button plain" type="submit">Enable</button>
+    </form>
+    {{- end}}
+    {{- if $d.Own}}
+    <a class="button danger" href="{{$path}}/delete">Delete</a>
+    {{- end}}
+  </div>
+  {{- end}}
+</section>
+{{end}}

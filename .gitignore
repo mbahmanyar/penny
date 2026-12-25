@@ -5,9 +5,6 @@
 .claude/settings.local.json
 CLAUDE.local.md
 
-# GeoLite2 database (separate licence)
-*.mmdb
-
 # Build and test output
 /bin/
 /dist/

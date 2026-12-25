@@ -1,0 +1,2 @@
+# A test password in a test file, not a secret. Later commits use plain words instead.
+ec1577a24152ac7b83be0e10b02444ecc08c4a3d:internal/password/password_test.go:generic-api-key:12

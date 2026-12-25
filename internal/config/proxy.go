@@ -6,12 +6,16 @@ import (
 	"strings"
 )
 
-// Proxy says how to find a visitor's address behind a CDN or reverse proxy.
+// Proxy says how to find a visitor's address and country behind a CDN or reverse
+// proxy.
 type Proxy struct {
 	// Header holds the visitor's address. Empty means that nothing is in front
 	// of Penny, and the connection's own address counts.
 	Header string
-	// Trusted are the addresses that may set the header.
+	// CountryHeader holds the code of the visitor's country. It may be empty, and
+	// is always empty without Header.
+	CountryHeader string
+	// Trusted are the addresses that may set the headers.
 	Trusted []netip.Prefix
 }
 
@@ -23,7 +27,7 @@ func loadProxy(getenv func(string) string, problem func(name, text string)) Prox
 	switch provider {
 	case "", "none", "arvancloud":
 	case "cloudflare":
-		p.Header = "CF-Connecting-IP"
+		p.Header, p.CountryHeader = "CF-Connecting-IP", "CF-IPCountry"
 	default:
 		problem("PROXY_PROVIDER", "must be none, cloudflare or arvancloud")
 	}
@@ -59,6 +63,16 @@ func loadProxy(getenv func(string) string, problem func(name, text string)) Prox
 		problem("TRUSTED_PROXIES", "is required with a proxy, or anyone could fake their address")
 	case p.Header == "" && provider != "arvancloud" && len(p.Trusted) > 0:
 		problem("TRUSTED_PROXIES", "has no effect without PROXY_PROVIDER or CLIENT_IP_HEADER; set one of them or remove it")
+	}
+
+	if v := getenv("COUNTRY_HEADER"); v != "" {
+		if !headerName.MatchString(v) {
+			problem("COUNTRY_HEADER", "must be the name of a header, for example X-Country-Code")
+		}
+		if p.Header == "" && provider != "arvancloud" {
+			problem("COUNTRY_HEADER", "has no effect without PROXY_PROVIDER or CLIENT_IP_HEADER; set one of them or remove it")
+		}
+		p.CountryHeader = v
 	}
 	return p
 }

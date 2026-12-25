@@ -10,9 +10,11 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"penny/internal/analytics"
 	"penny/internal/db/dbtest"
 	"penny/internal/links"
 	"penny/internal/users"
@@ -43,18 +45,39 @@ func newSite(t *testing.T, base string) *site {
 
 func newSiteOn(t *testing.T, base string, pool *pgxpool.Pool) *site {
 	t.Helper()
+	return newSiteIn(t, base, pool, time.UTC)
+}
+
+// newSiteIn starts Penny with an instance time zone.
+func newSiteIn(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Location) *site {
+	t.Helper()
+	return newSiteWith(t, base, pool, zone, plenty)
+}
+
+// plenty is a limit on requests that no test reaches by accident: many of them
+// send far more with one key than a program normally may.
+const plenty = 1_000_000
+
+// newSiteWith also sets how many requests a key may make in a minute.
+func newSiteWith(t *testing.T, base string, pool *pgxpool.Pool, zone *time.Location, apiRateLimit int) *site {
+	t.Helper()
 	baseURL, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := users.NewService(pool)
+	service := users.NewService(pool, zone)
 	token, err := service.PrepareSetup(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
-	server, err := New(Options{BaseURL: baseURL, Users: service, Links: links.NewService(pool, baseURL.Hostname()),
-		Ping: pool.Ping, Log: slog.New(slog.NewJSONHandler(logs, nil))})
+	log := slog.New(slog.NewJSONHandler(logs, nil))
+	recorder := analytics.NewRecorder(pool, baseURL.Hostname(), zone, log)
+	t.Cleanup(func() { stopRecorder(recorder) })
+	linkService := links.NewService(pool, baseURL.Hostname(), zone)
+	server, err := New(Options{BaseURL: baseURL, Users: service, Links: linkService, Recorder: recorder,
+		Analytics: analytics.NewService(pool, linkService, zone), TimeZone: zone, Ping: pool.Ping, Log: log,
+		APIRateLimit: apiRateLimit})
 	if err != nil {
 		t.Fatal(err)
 	}

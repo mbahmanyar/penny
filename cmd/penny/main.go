@@ -13,22 +13,28 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// The Alpine image has no time zone data, and TIMEZONE needs it.
+	_ "time/tzdata"
 
+	"penny/internal/analytics"
 	"penny/internal/config"
 	"penny/internal/db"
 	"penny/internal/links"
+	"penny/internal/mcp"
 	"penny/internal/users"
 	"penny/internal/web"
 )
 
 const (
 	databaseWait = 30 * time.Second
+	// Both waits together must fit in stop_grace_period in compose.yaml.
 	shutdownWait = 10 * time.Second
+	recorderWait = 5 * time.Second
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -36,16 +42,19 @@ func main() {
 const usage = `usage:
   penny                               start the server
   penny admin reset-password <email>  print a new set-password link
+  penny mcp                           connect an AI assistant (started by the assistant)
 `
 
 // run starts the server or runs a command, and returns the exit code.
-func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var err error
 	switch {
 	case len(args) == 0:
 		err = serve(ctx, getenv, slog.New(slog.NewJSONHandler(stdout, nil)))
 	case len(args) == 3 && args[0] == "admin" && args[1] == "reset-password":
 		err = resetPassword(ctx, args[2], getenv, stdout, stderr)
+	case len(args) == 1 && args[0] == "mcp":
+		err = connectAssistant(ctx, getenv, stdin, stdout)
 	default:
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -55,6 +64,18 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return 1
 	}
 	return 0
+}
+
+// connectAssistant passes the calls of an assistant on to a Penny that runs
+// elsewhere, until stdin or ctx ends. Only its messages may be on stdout.
+func connectAssistant(ctx context.Context, getenv func(string) string, stdin io.Reader, stdout io.Writer) error {
+	// Go's HTTP client writes to the standard log, and can quote an answer there.
+	log.SetOutput(io.Discard)
+	settings, err := mcp.LoadSettings(getenv)
+	if err != nil {
+		return err
+	}
+	return mcp.Serve(ctx, settings, stdin, stdout)
 }
 
 // serve runs the server until ctx ends.
@@ -72,15 +93,24 @@ func serve(ctx context.Context, getenv func(string) string, logger *slog.Logger)
 		return err
 	}
 
-	service := users.NewService(pool)
+	service := users.NewService(pool, cfg.TimeZone)
 	setupToken, err := service.PrepareSetup(ctx)
 	if err != nil {
 		return err
 	}
+	recorder := analytics.NewRecorder(pool, cfg.BaseURL.Hostname(), cfg.TimeZone, logger)
+	// Runs once the server has stopped or failed, and before the pool is closed.
+	defer func() {
+		stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), recorderWait)
+		defer cancel()
+		recorder.Stop(stopping)
+	}()
+	linkService := links.NewService(pool, cfg.BaseURL.Hostname(), cfg.TimeZone)
 	handler, err := web.New(web.Options{
-		BaseURL: cfg.BaseURL, Users: service, Links: links.NewService(pool, cfg.BaseURL.Hostname()),
-		RootRedirect: cfg.RootRedirect, Ping: pool.Ping, Log: logger,
-		Proxy: cfg.Proxy, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
+		BaseURL: cfg.BaseURL, Users: service, Links: linkService, Recorder: recorder,
+		Analytics:    analytics.NewService(pool, linkService, cfg.TimeZone),
+		RootRedirect: cfg.RootRedirect, TimeZone: cfg.TimeZone, Ping: pool.Ping, Log: logger,
+		Proxy: cfg.Proxy, APIRateLimit: cfg.APIRateLimit, AccentColor: cfg.AccentColor, LogoPath: cfg.LogoPath,
 	})
 	if err != nil {
 		return err

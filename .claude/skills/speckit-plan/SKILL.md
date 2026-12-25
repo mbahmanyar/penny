@@ -7,6 +7,8 @@ metadata:
   author: "github-spec-kit"
   source: "templates/commands/plan.md"
 user-invocable: true
+model: opus
+effort: medium
 disable-model-invocation: false
 ---
 

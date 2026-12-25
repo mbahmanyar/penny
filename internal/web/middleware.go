@@ -19,6 +19,10 @@ const (
 	requestIDKey = "request_id"
 
 	contentPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	// unlockPolicy is for the password page alone. Chrome applies form-action
+	// to the redirect that follows the form too, and the destination may be
+	// anywhere. Naming it here would reveal it.
+	unlockPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self' http: https:; frame-ancestors 'none'"
 )
 
 // route is the pattern that matched, never the path itself: a path can hold a
@@ -94,17 +98,23 @@ func (s *Server) checkHost(c *gin.Context) {
 	}
 }
 
-// checkOrigin refuses changes that another site asks a browser to make.
+// checkOrigin refuses changes that another site asks a browser to make. The API
+// has nothing to protect here: it takes no cookies, and a browser does not send
+// a key on its own.
 func (s *Server) checkOrigin(c *gin.Context) {
+	if isAPI(c) {
+		return
+	}
 	if err := s.crossOrigin.Check(c.Request); err != nil {
 		s.errorPage(c, http.StatusForbidden, "Request refused", "This request came from another site. Open Penny and try again.")
 	}
 }
 
 // readForm parses the form, so that handlers can use c.Request.PostForm. That
-// also parses the query, and a malformed one must not stop a short link.
+// also parses the query, and a malformed one must not stop a short link. The API
+// reads its requests itself.
 func (s *Server) readForm(c *gin.Context) {
-	if isPublic(c) {
+	if isPublic(c) || isAPI(c) {
 		return
 	}
 	err := c.Request.ParseForm()

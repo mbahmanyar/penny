@@ -2,8 +2,9 @@
 
 A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
 
-Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, and an
-overview for admins. QR codes, expiry and click statistics come next. See [docs/prd.md](docs/prd.md) for what is planned.
+Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
+overview for admins who can stop any link, QR codes for print, links that expire, links with a password, click statistics, an API
+for your own programs, and a connector for AI assistants. See [docs/prd.md](docs/prd.md) for what is planned.
 
 ## First run
 
@@ -35,7 +36,7 @@ You need Docker with Compose.
 The token changes each time Penny starts, and stops working once an admin exists.
 
 To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the supplied HTTPS proxy, a server that
-already has one (such as Dokploy) and CDNs.
+already has one (such as Dokploy), CDNs and visitors' countries.
 
 If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 
@@ -44,11 +45,22 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 - **Create a link**: enter where it should lead, and optionally choose the short address. It cannot be changed later, but the
   destination can.
 - **Stop a link**: disabling can be undone. Deleting cannot, and nobody can ever use that short address again, so that an old printed
-  link never leads to someone else's page.
+  link never leads to someone else's page. When an admin disables someone else's link, only an admin can enable it again. The
+  owner sees who disabled it and when, and the reason if the admin typed one, and can still edit or delete it.
+- **Print a link**: open the link and download its QR code: SVG for print shops, or PNG in three sizes. Settle your domain before
+  you print. A printed code leads to that domain for good, and Penny warns you while `BASE_URL` is not a public HTTPS address.
+- **End a link on time**: set "Expires at", and optionally a fallback address, such as a page with current offers. From then on,
+  visitors go to the fallback address, or learn that the link is no longer available. Times are in the time zone that `TIMEZONE`
+  in `.env` names (UTC if you set none), and the form shows which one.
+- **Share a link with a password**: visitors must enter it once a day in each browser. Letter case and spaces count. The password
+  is never shown again: to change it, enter a new one, and everyone has to enter the new one. After 5 wrong tries in 10 minutes
+  from one place, Penny stops checking for up to 10 minutes.
 - **Campaigns**: give links the same tag to find them together, and fill in the UTM fields so that your website's analytics can tell
   where visitors came from.
-- **Everyone's links**: admins can choose "All links" or a person on the Links page.
-- **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you if you remove them.
+- **Everyone's links**: admins can choose "All links" or a person on the Links page. They can open any link and disable or enable
+  it, but only its owner edits or deletes it, even when the owner is another admin.
+- **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you, with their clicks,
+  if you remove them.
 - **Add someone**: on the Users page, add the person and send them the link that Penny shows. They choose their own password with it.
 - **Forgotten password**: an admin creates a new link on the person's page.
 - **No admin can log in**: run this on the server, and open the link that it prints.
@@ -59,6 +71,215 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 
 - **The bare domain**: `ROOT_REDIRECT_URL` in `.env` sends people who open it to your main website instead of the dashboard.
 - **Your brand**: set a colour and a logo in `.env`. See `.env.example`.
+
+## Click figures
+
+- **Where**: a link's page shows its clicks. "Analytics" shows all your links together, or those with one tag, and the 10 with the
+  most clicks. Admins can also choose all links or one person's. The list of links shows each link's clicks since counting began,
+  and can be sorted by them.
+- **What you see**: for the last 24 hours, 7, 30 or 90 days, or days that you choose: total clicks, unique visitors, clicks over
+  time, countries, devices, browsers, operating systems, referring sites, and how many came from the QR code. A click appears
+  within a minute.
+- **What counts**: each visit that Penny sends on to the destination, also after a password. Password pages, fallback addresses,
+  links that are no longer available and `HEAD` requests do not.
+- **Unique visitors** are an estimate. A visitor, meaning one address with one browser, counts once a day, and again on another
+  day. People who share an address and a browser count as one, and after a restart of Penny someone can count twice that day.
+- **Bots**, such as crawlers, link previews and `curl`, are left out, and the page says how many clicks that were. A bot that
+  pretends to be a browser counts as a person.
+- **Privacy**: Penny stores no visitor address or full browser name, sets no cookie to count, and keeps only the domain of a
+  referring site.
+- **Countries** need a CDN that reports them; see [docs/deployment.md](docs/deployment.md#visitors-countries). Without any, the page
+  leaves them out.
+- **Deleted links** and their clicks disappear from all figures, also for past days. Disable a link to keep them.
+- **CSV**: "Download as CSV" gives one line for each link and day with clicks, for the range and filters on the page: day, short
+  address, title, tags, owner, clicks and unique visitors. It is UTF-8 text, separated by commas; if your spreadsheet shows one
+  column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run. A
+  very large file must finish within 30 seconds; if it does not, choose a shorter range or one tag.
+
+## API
+
+Your own programs can create, find, change and delete links, and read their figures and QR codes.
+
+1. Open "Settings", choose "Create API key", enter a name, choose "Read and write", and create the key.
+2. Copy the key. Penny shows it only once. Treat it like a password.
+3. Put in the address of your Penny:
+
+   ```sh
+   PENNY=http://localhost:8080
+   read -r KEY
+   ```
+
+   Then paste the key and press Enter, so that it does not end up in your shell's history.
+
+4. Create a first link:
+
+   ```sh
+   curl "$PENNY/api/v1/links" -H "Authorization: Bearer $KEY" -d '{"destination": "https://www.example.com/"}'
+   ```
+
+   The answer is the new link. Its `short_url` is the short address, and its `id` is what the other requests need.
+
+5. List your links, the newest first:
+
+   ```sh
+   curl "$PENNY/api/v1/links" -H "Authorization: Bearer $KEY"
+   ```
+
+- **Figures of all your links together**, with the 10 most clicked ones: `/api/v1/stats`. Add `?tag=newsletter` for the links with
+  one tag, or `?range=7d` for another time than the last 30 days.
+- **Everything else** is in the OpenAPI description at `/api/openapi.yaml`, which opens without a key. Many API tools can load it.
+  It names the server `https://links.example.com`: replace that with the address of your Penny.
+- **What a key reaches**: only the links of the person who created it, even if that person is an admin. A key can be limited to
+  reading and can have a last day.
+- **A user for each app**: add a user of its own for each app that you connect, and create the key as that user. Then each app
+  reaches only its own links, and you can stop it without affecting anyone else.
+- **Passwords and keys**: keys keep working after a password change and after "Log out everywhere". To stop a key, revoke it in the
+  settings. Deactivating or removing a user stops their keys too.
+- **Limit**: each key may make 120 requests in a minute. Beyond that, Penny answers with status 429, and the `Retry-After` header
+  says how many seconds to wait. To choose another number, set `API_RATE_LIMIT` in `.env` and run
+  `docker compose up -d` again. `docker compose restart` would keep the old number.
+- **Behind a CDN**: see [docs/deployment.md](docs/deployment.md#cdn-settings-to-check) for the settings that the API needs.
+
+## AI assistants
+
+An AI assistant on your computer, such as Claude Desktop or Claude Code, can create links with UTM fields for you and tell you how
+your links do. It starts Penny's connector, `penny mcp`, which talks to the API of your Penny. The connector is the same program as
+the server, built as one file for your computer. It needs no Docker or database to run.
+
+### Build the connector
+
+You need Docker and a copy of this repository. Run the command for your system in the folder of the repository. It takes a few
+minutes and puts one file into `bin`.
+
+Windows, in PowerShell:
+
+```powershell
+docker run --rm -v "${PWD}:/src" -w /src -e CGO_ENABLED=0 -e GOOS=windows -e GOARCH=amd64 golang:1.27 go build -buildvcs=false -trimpath -o bin/penny.exe ./cmd/penny
+```
+
+macOS:
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 -e GOOS=darwin -e GOARCH=arm64 golang:1.27 go build -buildvcs=false -trimpath -o bin/penny ./cmd/penny
+```
+
+Linux:
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 golang:1.27 go build -buildvcs=false -trimpath -o bin/penny ./cmd/penny
+```
+
+- **Another processor**: use `GOARCH=arm64` for Windows or Linux on ARM, and `GOARCH=amd64` for a Mac with an Intel processor.
+- **For someone else**: the file holds no key and no address, so you can give it to others. macOS and Windows may warn about a file
+  that someone else sent, because it is not signed. Open one only if you trust the sender.
+
+### Connect an assistant
+
+1. In Penny, open "Settings" and choose "Create API key". Choose "Read and write" if the assistant should create links. For figures
+   and lists, "Read" is enough. Copy the key.
+2. Tell the assistant how to start the connector. `PENNY_URL` is the address of your Penny, and `PENNY_API_KEY` is the key.
+
+   **Claude Desktop and many others** read a file like this. Give the full path to the file that you built. On Windows, write `\\`
+   for each `\` in it, as in `C:\\Tools\\penny.exe`.
+
+   ```json
+   {
+     "mcpServers": {
+       "penny": {
+         "command": "/full/path/to/penny",
+         "args": ["mcp"],
+         "env": {
+           "PENNY_URL": "https://links.example.com",
+           "PENNY_API_KEY": "your key"
+         }
+       }
+     }
+   }
+   ```
+
+   If the file already has `mcpServers`, add only the part `penny` to it. Claude Desktop keeps the file here, and "Edit Config" in
+   its developer settings opens it:
+
+   | System | File |
+   | --- | --- |
+   | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+   | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+   | Linux | `~/.config/Claude/claude_desktop_config.json` |
+
+   Then quit Claude Desktop completely and start it again.
+
+   **Claude Code** has a command for it. A key that you type into a command ends up in your shell's history, so read it into a
+   variable first. Run this line, paste the key and press Enter:
+
+   ```sh
+   read -r KEY
+   ```
+
+   In PowerShell, the line is `$KEY = Read-Host`. Then, in the same window:
+
+   ```sh
+   claude mcp add penny -e PENNY_URL=https://links.example.com -e "PENNY_API_KEY=$KEY" -s user -- /full/path/to/penny mcp
+   ```
+
+3. Ask for a first link.
+
+### What you can ask
+
+- "Make a link to https://www.example.com/sale for our summer sale. It goes into an Instagram story."
+- "Make the same link for the newsletter and for a poster, and let them end on 31 August at 6 in the evening."
+- "Which links with the tag newsletter are still active?"
+- "How did the newsletter links do in November, and which was the best?"
+- "Which countries and devices do the clicks on the poster link come from?"
+
+The assistant works out the UTM fields from what you say, and shows you which ones it used. You can also name them yourself. If it
+is not clear what a link is for, it should ask. It sees the same figures as the dashboard, for one link or for all your own links
+together.
+
+Everything else is done in the dashboard: changing, disabling and deleting links, link passwords, fallback addresses and QR codes.
+That is also where you correct a wrong UTM field.
+
+### Keep control
+
+- **The key is in plain text** in the settings file of the assistant. Claude Code keeps it in `.claude.json` in your home folder.
+  Do not share this file or put it into a repository.
+- **A key for each assistant**: then you can revoke one without stopping the others. Choose "Read" where that is enough.
+- **Let the assistant ask** before it creates a link. Most assistants can always allow single tools: do that only for those that
+  read. Nothing can change or delete a link through the connector, but a short address that was used once is never free again.
+- **What the assistant sees**: links, with titles and destinations, and their figures go to the assistant and to the company that
+  provides it. The connector reaches only the links of the person who created the key, even if that person is an admin.
+
+### If it does not work
+
+If the connector does not start, it says why. Claude Desktop writes this to `mcp-server-penny.log` in its folder for logs.
+
+`penny mcp` is not for typing into. If you start it yourself in a terminal, it complains about the two missing settings, which
+shows that the file runs. With both set, it says nothing and only waits for an assistant, until you stop it with Ctrl+C.
+
+- **The assistant cannot find or start the file**: check that the path is complete, and that the file was built for your system and
+  processor.
+- **`PENNY_URL is required`** or **`PENNY_API_KEY is required`**: the setting is missing under `env`, or its name is misspelled.
+- **`PENNY_URL must be the https address of your Penny without a path`**: enter only `https://` and the domain, without `/app` or
+  anything else after it.
+- **`PENNY_URL must start with https://`**: `http://` works only for a Penny on the same computer, such as `http://localhost:8080`.
+  In a home or office network, Penny needs HTTPS too.
+- **`PENNY_API_KEY is not a complete Penny key`**: copy the whole key, with `penny_` at the start. If you no longer have it, create
+  a new one.
+
+If the assistant starts but a request fails, it tells you the reason:
+
+- **Penny did not accept the key**: look under "Settings" in Penny whether the key is still there and not expired. If in doubt,
+  create a new one.
+- **The key may only read**: create one with "Read and write".
+- **Penny could not be reached**: open the address in your browser. An error such as 502 there means that Penny is stopped behind its
+  HTTPS proxy or CDN. If the page works, a firewall may be stopping the connector. The connector always connects directly and
+  ignores `HTTPS_PROXY`, so you cannot use it on a network that requires a proxy.
+- **The certificate is not valid**: your browser usually warns about it too. Correct it on the server. The connector accepts no
+  invalid one.
+- **Something other than Penny answered**: check the address for a redirect, such as one from `www`. A CDN may also be asking
+  programs to prove that they are a browser. See [docs/deployment.md](docs/deployment.md#cdn-settings-to-check).
+- **It is not known whether the link was created**: look in the dashboard before you try again. If this happens every time, Penny may
+  be stopped behind its HTTPS proxy or CDN. Open the address in your browser to see.
+- **Too many requests**: wait as long as it says. The limit is that of the [API](#api), and counts for each key.
 
 ## Development
 

@@ -25,7 +25,7 @@ func resetPassword(ctx context.Context, email string, getenv func(string) string
 	}
 	defer pool.Close()
 
-	token, err := users.NewService(pool).RecoverAccount(ctx, email)
+	token, err := users.NewService(pool, cfg.TimeZone).RecoverAccount(ctx, email)
 	switch {
 	case errors.Is(err, users.ErrNotFound):
 		return errors.New("no account uses this email address")
@@ -37,6 +37,7 @@ func resetPassword(ctx context.Context, email string, getenv func(string) string
 	if _, err := fmt.Fprintln(stdout, cfg.BaseURL.String()+"/set-password/"+token); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(stderr, "This link works once, for 72 hours. Earlier links for this account no longer work.")
+	_, err = fmt.Fprintln(stderr, `This link works once, for 72 hours. Earlier links for this account no longer work.
+This person's API keys keep working. If someone else may have used the account, this person should check their keys in the settings after signing in.`)
 	return err
 }

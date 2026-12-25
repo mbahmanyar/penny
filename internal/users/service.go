@@ -15,7 +15,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"penny/internal/attempts"
 	"penny/internal/db/sqlc"
+	"penny/internal/password"
 )
 
 const (
@@ -62,6 +64,9 @@ type User struct {
 	Role          string
 	DeactivatedAt *time.Time
 	CreatedAt     time.Time
+	// OwnLinksOnly limits this person to the links they own, even as an admin.
+	// It is set on whoever an API key acts for, and never stored.
+	OwnLinksOnly bool
 
 	passwordHash string
 }
@@ -81,6 +86,10 @@ func (u User) Status() Status {
 // IsAdmin reports whether the user has the admin role.
 func (u User) IsAdmin() bool { return u.Role == RoleAdmin }
 
+// SeesAllLinks reports whether the user reaches other people's links. Whatever
+// decides which links someone can see must ask this, and not IsAdmin.
+func (u User) SeesAllLinks() bool { return u.IsAdmin() && !u.OwnLinksOnly }
+
 func fromRow(row sqlc.User) User {
 	u := User{
 		ID: row.ID, Email: row.Email, Name: row.Name, Role: row.Role,
@@ -96,18 +105,20 @@ func fromRow(row sqlc.User) User {
 type Service struct {
 	pool    *pgxpool.Pool
 	queries *sqlc.Queries
-	hasher  *hasher
-	limiter *limiter
+	zone    *time.Location
+	hasher  *password.Hasher
+	limiter *attempts.Limiter
 	now     func() time.Time
 
 	setupTokenHash []byte
 	setUp          atomic.Bool
 }
 
-// NewService returns a service that stores its data in the given database.
-func NewService(pool *pgxpool.Pool) *Service {
-	s := &Service{pool: pool, queries: sqlc.New(pool), hasher: newHasher(), now: time.Now}
-	s.limiter = newLimiter(func() time.Time { return s.now() })
+// NewService returns a service that stores its data in the given database. The
+// last day of an API key is a day in zone.
+func NewService(pool *pgxpool.Pool, zone *time.Location) *Service {
+	s := &Service{pool: pool, queries: sqlc.New(pool), zone: zone, hasher: password.NewHasher(hashesAtOnce), now: time.Now}
+	s.limiter = attempts.New(limitWindow, func() time.Time { return s.now() })
 	return s
 }
 
@@ -169,6 +180,8 @@ const (
 	eventRoleChanged         = "role_changed_to_" // followed by the role
 	eventUserDeactivated     = "user_deactivated"
 	eventUserReactivated     = "user_reactivated"
+	eventAPIKeyCreated       = "api_key_created"
+	eventAPIKeyRevoked       = "api_key_revoked"
 )
 
 // audit records something done through the web pages.

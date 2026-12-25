@@ -4,7 +4,7 @@ Dec 20, 2026 · updated Dec 21, 2026 · @Bita
 
 ## Overview
 
-Penny is a self-hosted link shortener written in Go, for one person or a small team to manage marketing links next to an existing site. An admin sets it up and creates the other users. Users create short links, tag them by campaign, download QR codes and read click analytics. They can do the same from their own code through a REST API, or from an AI assistant through an MCP server.
+Penny is a self-hosted link shortener written in Go, for one person or a small team to manage marketing links next to an existing site. An admin sets it up and creates the other users. Users create short links, tag them by campaign, download QR codes and read click analytics. They can do the same from their own code through a REST API. From an AI assistant, they can create links with UTM fields and read their analytics, through an MCP server.
 
 It is a personal project first. The code may be published on GitHub, so the repository must be safe to make public at any time.
 
@@ -57,11 +57,13 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 | --- | --- | --- |
 | Create links | Yes | Yes |
 | See links and analytics | Own only | All |
-| Edit, disable, delete links | Own only | All |
+| Disable and enable links | Own only | All |
+| Edit and delete links | Own only | Own only |
 | Manage own password and API keys | Yes | Yes |
 | Create, edit, deactivate and remove users, change roles | No | Yes |
 
 - A user who requests someone else’s link gets a 404, so the link’s existence is not revealed.
+- An admin oversees other people’s links but does not change them: switching a link off is enough to stop it, and can be undone. A link an admin switched off stays off until an admin switches it on, even for its owner. Only the owner edits or deletes a link. The links of a removed user become the admin’s own.
 - The admin’s dashboard has a “My links / All links” switch and an owner filter.
 - **API keys and MCP reach only the key owner’s own links, even when the owner is an admin.** A leaked key can then never touch everyone’s links.
 - There can be more than one admin. The last active admin cannot be removed, deactivated or demoted.
@@ -91,9 +93,9 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 2. Login errors never reveal whether an email exists.
 3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP. The limit is not per email alone, so a stranger cannot lock the admin out.
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
-5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”.
+5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”. Neither affects API keys, which are revoked one by one; Settings says so.
 6. Every state-changing browser request has CSRF protection.
-7. Logins, reached login limits, user management, API key changes and admin changes to other users’ links are written to an audit log table. A reached limit is written once, without the IP or the email that was typed.
+7. Logins, reached login limits, user management, API key changes and admins disabling or enabling other users’ links are written to an audit log table. A reached limit is written once, without the IP or the email that was typed.
 
 ### B. Links
 
@@ -143,7 +145,7 @@ Rules:
 Each click stores: time, link, country, device type, OS, browser, referrer domain, a QR flag, a bot flag and a visitor hash.
 
 - **No IP addresses are stored.** The visitor hash combines IP, user agent and a random salt that is replaced daily and not kept. Unique visitors are therefore counted per day, and a longer range shows the sum of daily uniques. The UI says so.
-- Known bots and link-preview crawlers are flagged and excluded from all totals by default.
+- Known bots and link-preview crawlers are flagged and excluded from all figures. The pages say how many clicks were left out.
 - **Per link**: total and unique clicks, clicks over time (hourly for the last 24 hours, otherwise daily), top countries, devices, browsers, operating systems and referrers, and QR versus direct.
 - **Overview**: the same figures across all visible links, the top 10 links, and a tag filter to compare campaigns.
 - **Ranges**: 24 hours, 7, 30 and 90 days, and custom. Days follow the instance time zone.
@@ -163,6 +165,7 @@ Each click stores: time, link, country, device type, OS, browser, referrer domai
 | DELETE | /api/v1/links/{id} | read-write | Delete a link |
 | GET | /api/v1/links/{id}/stats | read | Totals and breakdowns for a range |
 | GET | /api/v1/links/{id}/qr | read | QR code as PNG or SVG |
+| GET | /api/v1/stats | read | Overview of the key owner’s links for a range, with the top 10 links; `tag` |
 
 - The API uses the same fields and validation as the dashboard.
 - Errors look like `{"error": {"code": "slug_taken", "message": "…"}}` with the right HTTP status.
@@ -172,16 +175,18 @@ Each click stores: time, link, country, device type, OS, browser, referrer domai
 
 ### H. MCP server
 
-`penny mcp` runs on the user’s own computer over stdio and calls the REST API of the deployed server. It is configured with `PENNY_URL` and `PENNY_API_KEY`, and has no database access.
+`penny mcp` runs on the user’s own computer over stdio and calls the REST API of the deployed server. It is configured with `PENNY_URL` and `PENNY_API_KEY`, and has no database access. The README shows how to build it as a single file for Windows, macOS and Linux.
 
 | Tool | Inputs | Returns |
 | --- | --- | --- |
-| create\_short\_link | url, slug?, title?, tags?, utm?, expires\_at? | short URL, link ID |
-| list\_links | query?, tag?, status?, limit? | links with slug, title, destination, clicks |
-| get\_link\_stats | link ID, range? | totals, uniques, top countries, referrers, devices |
-| update\_link | link ID, destination?, title?, tags?, status? | updated link |
+| create\_utm\_link | url, utm (source, medium and campaign required), slug?, title?, tags?, expires\_at? | the new link, with its short URL, link ID and UTM fields |
+| list\_links | query?, tag?, status?, limit?, cursor? | links with link ID, slug, title, destination, clicks; how to get the next page |
+| get\_link\_stats | link ID, range?, from?, to? | all figures of the link’s page |
+| get\_overview\_stats | tag?, range?, from?, to? | the same figures across the person’s own links, and the top 10 links |
 
-There is no delete tool, and link passwords cannot be set through MCP.
+The assistant works out the UTM fields from what the person says. The tool’s description holds the naming rules, and the assistant shows the person what it used.
+
+MCP only creates links and reads. No tool changes or deletes a link, and link passwords cannot be set through MCP.
 
 ### I. Google sign-in
 
@@ -194,7 +199,7 @@ There is no delete tool, and link passwords cannot be set through MCP.
 
 ### Behind a CDN
 
-The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN. The CDN hides the visitor’s IP, which login limits, unique visitors and country lookup all need.
+The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN. The CDN hides the visitor’s IP, which login limits and unique visitors need.
 
 | `PROXY_PROVIDER` | Visitor IP header | Country header | Published IP ranges |
 | --- | --- | --- | --- |
@@ -205,8 +210,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 - `CLIENT_IP_HEADER` and `COUNTRY_HEADER` override the preset, so another CDN or a header change needs no code change.
 - **These headers are trusted only when the connection comes from `TRUSTED_PROXIES`** (a list of IP ranges). Otherwise anyone could fake their IP and get around the login limits.
 - If a local reverse proxy sits between the CDN and Penny, that proxy is the trusted address, and it must accept traffic only from the CDN’s ranges. The docs show this setup.
-- **Country**: use the CDN header when present, otherwise the local GeoLite2 database, otherwise “Unknown”.
-- **GeoLite2**: mounted as a file (`GEOIP_DB_PATH`), with documented steps to download and update it using a free MaxMind account. The database file is never committed or built into the image, because it has its own licence. Penny starts without it.
+- **Country**: use the CDN header when present, otherwise the country is unknown. Penny has no country database of its own, which would need a separate licence, an account and regular updates. When no click in the figures has a known country, the pages leave the countries out.
 - The docs list the CDN settings to check: no caching except `/static`, no browser challenge on short links (it breaks link previews and API calls), and HTTPS between the CDN and the server.
 
 ### Server
@@ -244,7 +248,7 @@ Pages are rendered on the server. There is no separate frontend app and no JavaS
 | Small extras | Plain JavaScript for the copy button and tag suggestions |
 | Styling | One hand-written CSS file with variables for colour, type and spacing; light and dark follow the system setting |
 | Clicks over time | uPlot |
-| Other breakdowns | HTML and CSS bars |
+| Other breakdowns | Text rows with SVG bars, because inline styles are forbidden |
 
 All scripts, styles and fonts are served by Penny itself. Nothing loads from a third party, so visitors are not exposed to one and the CSP stays strict.
 
@@ -269,10 +273,10 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 | password\_tokens | token\_hash, user\_id, expires\_at, used\_at |
 | links | id, user\_id, slug (unique), destination, title, tags (text array), utm (jsonb), password\_hash, expires\_at, fallback\_url, disabled\_at, click\_count, created\_at, deleted\_at |
 | clicks | id, link\_id, ts, country, device, os, browser, referrer\_domain, is\_qr, is\_bot, visitor\_hash |
-| api\_keys | id, user\_id, name, key\_hash, last4, scope, expires\_at, last\_used\_at, revoked\_at |
-| audit\_log | id, user\_id (nullable), event, target, source (web, api, cli), ts |
+| api\_keys | id, user\_id, name, key\_hash, last4, scope, expires\_on (last day), last\_used\_at, revoked\_at |
+| audit\_log | id, user\_id (nullable), event, target, source (web, cli), ts |
 
-`click_count` excludes bots and is updated in the same transaction as each batch of clicks. MCP calls reach the server through the API, so they are logged with source `api`.
+`click_count` excludes bots and is updated in the same transaction as each batch of clicks. Changes to a person’s own links are not in the audit log, whether they are made in the dashboard, through the API or through MCP.
 
 ### Other requirements
 
@@ -282,7 +286,7 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 ## Acceptance criteria (sample)
 
 - [ ] `/setup` without the right token creates nothing; after setup it returns 404.
-- [ ] A user cannot see, edit or get stats for another user’s link through the dashboard or API; an admin can through the dashboard.
+- [ ] A user cannot see, edit or get stats for another user’s link through the dashboard or API. An admin can see it, get its stats, and disable or enable it through the dashboard, but cannot edit or delete it.
 - [ ] An admin’s API key cannot read another user’s link.
 - [ ] Removing a user moves their links to the admin, and those links still redirect.
 - [ ] The last active admin cannot be removed, deactivated or demoted.
@@ -299,11 +303,12 @@ Each milestone is one Spec Kit feature, deployable on its own.
 1. **001 Foundation**: project skeleton, config, migrations, Docker Compose, CDN and proxy settings, base styles and components, first-run admin, users, sign-in (A).
 2. **002 Links**: create, tags, UTM, redirects, dashboard, admin view (B, C). Usable from here.
 3. **003 QR, expiry and password** (D, E).
-4. **004 Analytics**: click pipeline, GeoLite2, charts, CSV (F). Until then, clicks are not recorded.
-5. **005 REST API** (G).
-6. **006 MCP server** (H).
-7. **007 Google sign-in** (I).
-8. **008 Release**: load test, security review, backup and restore test, README, `v1.0.0`.
+4. **004 Admin oversight**: admins see every link and can disable or enable it, but only the owner edits or deletes it.
+5. **005 Analytics**: click pipeline, countries from the CDN, charts, CSV (F). Until then, clicks are not recorded.
+6. **006 REST API** (G).
+7. **007 MCP server** (H).
+8. **008 Google sign-in** (I).
+9. **009 Release**: load test, security review, backup and restore test, README, `v1.0.0`.
 
 ## Later
 
@@ -321,5 +326,5 @@ Each milestone is one Spec Kit feature, deployable on its own.
 | --- | --- |
 | Which headers does ArvanCloud send for the visitor’s IP and country? Not confirmed from its documentation; check with a test request through the CDN. | Using ArvanCloud in production |
 | What is the final domain? Printed QR codes depend on it permanently. | Printing any QR code |
-| Which instance time zone (`TIMEZONE`, default UTC)? | First analytics use |
+| Which instance time zone (`TIMEZONE`, default UTC)? | Setting the first link expiry |
 | What is the GitHub path? The name Penny is final. The Go module is called `penny` until the path is known, then renamed. | Publishing on GitHub |

@@ -21,8 +21,9 @@ answers on that host only. Short links answer on every host that reaches the ser
 Penny limits failed logins per visitor address. Behind a proxy, every request comes from the proxy, so Penny must read the visitor's
 address from a header. Anyone can send such a header, so Penny believes it only from the addresses in `TRUSTED_PROXIES`.
 
-- **Set too narrowly or not at all**: all visitors share one limit, so a stranger could stop everyone from logging in. Penny logs a
-  warning when it sees a forwarding header that it does not use.
+- **Set too narrowly or not at all**: all visitors share one limit, so a stranger could stop everyone from logging in. Unique
+  visitors are far too low, and countries are missing or wrong. Penny logs a warning when it sees a forwarding header that it does
+  not use.
 - **Set too widely**: visitors could fake their address. List only the ranges that your proxy or CDN connects from.
 
 ## Supplied Caddy
@@ -162,19 +163,77 @@ Allow only those ranges in the firewall here too.
 
 ## CDN settings to check
 
-- **Caching**: off for everything except `/static`. A cached page could show old data, or someone else's.
-- **Browser challenges**: off for short links. They break link previews and programs.
+- **Caching**: off for everything except `/static`. A cached page could show old data, or someone else's. A short link that the
+  CDN answers from its cache never reaches Penny, so its clicks are not counted and a new destination has no effect. Penny tells
+  CDNs not to cache, so add no rule that overrides this. Never cache `/api/`: its answers belong to one key.
+- **Browser challenges**: off for short links and for `/api/`. They break link previews and programs, which cannot solve them.
 - **HTTPS to the server**: on, with the certificate checked. Cloudflare calls this "Full (strict)".
+
+## Visitors' countries
+
+Penny takes a visitor's country from a header that your CDN sets. Without one, everything else works, and the pages show no
+countries. The country is noted when the click happens, so setting this up later does not change earlier clicks.
+
+### From Cloudflare
+
+With `PROXY_PROVIDER=cloudflare`, Penny reads the `CF-IPCountry` header. Turn it on at Cloudflare with the Managed Transform "Add
+visitor location headers" (recommended), or else with **Network > IP Geolocation**. Do not count on it being on already: without
+Cloudflare setting it, a visitor might be able to send a country of their own.
+
+### From another CDN or proxy
+
+Name its header with the two-letter country code:
+
+```sh
+COUNTRY_HEADER=X-Country-Code
+```
+
+Set it only if the CDN or proxy sets this header itself on every request; otherwise visitors could choose their own country. Like
+the visitor's address, the header counts only from `TRUSTED_PROXIES`, so it needs the proxy settings above.
+
+## Time zone
+
+Set `TIMEZONE` in `.env` to the time zone that your team works in, such as `Europe/Berlin`, before anyone sets an expiry. Expiry
+times are entered and shown in it, days and hours in the click figures begin by it, and it defaults to UTC.
+
+Changing it later does not move existing expiries: they stay at the same moment and are shown in the new time zone. Past clicks
+keep their moment too, but are grouped into the new days and hours. So the figures of a day can differ from what you saw before,
+and unique visitors of earlier days may change slightly. The last day of an API key also ends in this time zone, so a change moves
+the moment when the key stops working.
 
 ## Changing the domain
 
-Set `BASE_URL` to the new address and start Penny again. New short addresses use it, and everyone has to log in once more.
+QR codes contain the domain. Choose the domain before printing anything, because a printed code leads there for as long as the
+paper exists.
+
+Set `BASE_URL` to the new address and run `docker compose up -d` again, or deploy again on Dokploy. `docker compose restart` would
+keep the old address. New short addresses use the new one, and everyone has to log in once more.
 
 Links on the old domain keep working as long as it still points to the server, so keep it registered and leave it in your proxy and
 CDN. This matters most for anything printed. The dashboard does not open on the old domain.
 
 The supplied Caddy answers only for `BASE_URL`. To keep an old domain, add it to the line with the address in `Caddyfile`, after a
 comma: `{$BASE_URL}, https://old.example.com {`.
+
+## Deleting old clicks
+
+Penny keeps clicks until you delete them. Deleting cannot be undone, so back up the database first. In Penny's folder, run:
+
+```sh
+docker compose exec -T postgres pg_dump -U penny -d penny -Fc > penny-before-cleanup.dump
+```
+
+The backup holds all of Penny's data, including password hashes: keep it private, and delete it when you no longer need it. Then
+delete the old clicks, here those older than 12 months:
+
+```sh
+docker compose exec postgres psql -U penny -d penny -c "DELETE FROM clicks WHERE ts < now() - interval '12 months'"
+```
+
+The figures and CSV files no longer hold these clicks. The total in the "Clicks" column of the list stays as it is.
+
+On Dokploy, start the two commands with `docker exec NAME_OF_THE_DATABASE_CONTAINER` instead of `docker compose exec -T postgres`
+and `docker compose exec postgres`.
 
 ## Check that it works
 

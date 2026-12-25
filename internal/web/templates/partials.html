@@ -4,6 +4,8 @@
   <input id="{{.Name}}" name="{{.Name}}" type="{{.Type}}" value="{{.Value}}" autocomplete="{{.Autocomplete}}"
     {{- if not .Optional}} required{{end}}
     {{- with .List}} list="{{.}}"{{end}}
+    {{- with .Step}} step="{{.}}"{{end}}
+    {{- with .Max}} maxlength="{{.}}"{{end}}
     {{- if .Problem}} aria-invalid="true" autofocus{{end}}
     {{- if or .Problem .Hint}} aria-describedby="{{.Name}}-note"{{end}}>
   {{- if .Problem}}
@@ -13,6 +15,43 @@
   {{- end}}
 </div>
 {{end}}
+
+{{/* tag-field takes the page's data, with its Tags and Filter. */}}
+{{define "tag-field"}}
+<div class="field">
+  <label for="tag">Tag</label>
+  <select id="tag" name="tag">
+    <option value="">Any</option>
+    {{- $found := false}}
+    {{- range $.Tags}}
+    <option value="{{.}}"{{if eq . $.Filter.Tag}}{{$found = true}} selected{{end}}>{{.}}</option>
+    {{- end}}
+    {{- if and $.Filter.Tag (not $found)}}
+    <option value="{{$.Filter.Tag}}" selected>{{$.Filter.Tag}}</option>
+    {{- end}}
+  </select>
+</div>
+{{- end}}
+
+{{/* owner-field takes the page's data, with its Actor, Owners and Filter. Only admins get it. */}}
+{{define "owner-field"}}
+{{- if .Actor.IsAdmin}}
+<div class="field">
+  <label for="owner">Show</label>
+  <select id="owner" name="owner">
+    <option value="">My links</option>
+    <option value="all"{{if .Filter.Everyone}} selected{{end}}>All links</option>
+    {{- $found := eq .Filter.OwnerID .Actor.ID}}
+    {{- range .Owners}}{{if ne .ID $.Actor.ID}}
+    <option value="{{.ID}}"{{if eq .ID $.Filter.OwnerID}}{{$found = true}} selected{{end}}>{{.Name}}</option>
+    {{- end}}{{end}}
+    {{- if and .Filter.OwnerID (not $found)}}
+    <option value="{{.Filter.OwnerID}}" selected>Unknown person</option>
+    {{- end}}
+  </select>
+</div>
+{{- end}}
+{{- end}}
 
 {{define "problems"}}
 {{- if .Notice}}
@@ -24,8 +63,11 @@
 
 {{define "brand"}}{{with logo}}<img src="{{asset .}}" alt="Penny">{{else}}Penny{{end}}{{end}}
 
+{{/* link-status takes the status that the "status" function works out. */}}
 {{define "link-status"}}
-{{- if .Disabled}}<span class="badge">Disabled</span>{{else}}<span class="badge good">Active</span>{{end}}
+{{- if eq . "disabled"}}<span class="badge">Disabled</span>
+{{- else if eq . "expired"}}<span class="badge off">Expired</span>
+{{- else}}<span class="badge good">Active</span>{{end}}
 {{- end}}
 
 {{define "status"}}

@@ -60,8 +60,8 @@ func (s *Service) Reactivate(ctx context.Context, actor User, id int64) error {
 	})
 }
 
-// RemoveUser deletes a user, with their sessions and set-password links. Their
-// short links move to the admin who removes them, and keep working.
+// RemoveUser deletes a user, with their sessions, set-password links and API
+// keys. Their short links move to the admin who removes them, and keep working.
 func (s *Service) RemoveUser(ctx context.Context, actor User, id int64) error {
 	return s.adminTx(ctx, actor, func(q *sqlc.Queries) error {
 		u, err := found(q.GetUserForUpdate(ctx, id))
@@ -76,6 +76,12 @@ func (s *Service) RemoveUser(ctx context.Context, actor User, id int64) error {
 		}
 		// The lock on the user's row makes a link that is being created right now
 		// either finish first, and move too, or fail.
+		//
+		// Locking the links first, in the order that batches of clicks use, keeps
+		// the removal and a batch from blocking each other for good.
+		if err := q.LockLinksOfUser(ctx, id); err != nil {
+			return err
+		}
 		if err := q.MoveLinks(ctx, sqlc.MoveLinksParams{FromID: id, ToID: actor.ID}); err != nil {
 			return err
 		}

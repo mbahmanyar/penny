@@ -9,9 +9,10 @@ import (
 	"penny/internal/users"
 )
 
-// redirectToSetup sends every page to setup while Penny has no admin.
+// redirectToSetup sends every page to setup while Penny has no admin. The API has
+// no pages, and nobody has a key yet.
 func (s *Server) redirectToSetup(c *gin.Context) {
-	if isPublic(c) || route(c) == "/setup" || route(c) == healthPath {
+	if isPublic(c) || isAPI(c) || route(c) == "/setup" || route(c) == healthPath {
 		return
 	}
 	needed, err := s.users.NeedsSetup(c.Request.Context())
