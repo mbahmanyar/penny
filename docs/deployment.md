@@ -269,16 +269,386 @@ sudo certbot certonly --nginx --cert-name links.example.com -d links.example.com
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-## Deleting old clicks
+## Backups
 
-Penny keeps clicks until you delete them. Deleting cannot be undone, so back up the database first. In Penny's folder, run:
+Whoever loses the database loses every link, and nothing can correct a printed QR code. So make a backup every night, and keep a
+copy on another machine.
+
+### Make a backup
+
+In Penny's folder, run:
 
 ```sh
-docker compose exec -T postgres pg_dump -U penny -d penny -Fc > penny-before-cleanup.dump
+sh scripts/backup.sh
 ```
 
-The backup holds all of Penny's data, including password hashes: keep it private, and delete it when you no longer need it. Then
-delete the old clicks, here those older than 12 months:
+It writes one file with all of Penny's data to the folder `backups`, checks that the file can be read to its end, and shows its name,
+such as `penny-20270115-013000.dump`. The time in the name is in UTC. Links keep working meanwhile.
+
+If something fails, the last line begins with `backup.sh:` and says what. Then nothing older is deleted, and no incomplete file is left
+that looks like a backup. A file that ends in `.partial` is never a backup. If one is left, for example after a power cut, you may
+delete it while no backup is running.
+
+The script has four settings. It does not read them from `.env`: write them in front of `sh`, as in the examples below.
+
+| Setting | Meaning |
+| --- | --- |
+| `BACKUP_DIR` | The folder for the backups, with its full path. Without it, `backups` in Penny's folder |
+| `BACKUP_COPY_TO` | Where to copy each backup, as `user@host:folder` |
+| `BACKUP_KEEP_DAYS` | After how many days a backup on this server is deleted, from 1 to 9999. Without it, 14 |
+| `DB_CONTAINER` | The name of the database container, only [under a hosting panel](#backups-under-a-hosting-panel) |
+
+If you run more than one Penny, give each its own `BACKUP_DIR` and its own folder on the other machine. Otherwise they delete each
+other's backups, and nobody can tell the files apart.
+
+### Before you print
+
+Everything since the last backup is lost with the server. With a backup every night, that can be a whole day. Penny then no longer knows
+the short addresses made since, so someone could take one again, and a code that is already printed would lead to their page. So make an
+extra backup before you print, and keep it by giving it another name, here with the name that the script showed. If you have set up
+[a copy on another machine](#a-copy-on-another-machine), use the command from its step 5 in place of the first line:
+
+```sh
+sh scripts/backup.sh
+mv backups/penny-20270115-093000.dump backups/penny-before-print.dump
+```
+
+The script only deletes files with names like those that it makes itself. A backup that you renamed stays until you delete it.
+
+### A copy on another machine
+
+The script copies with `ssh` and `scp`. The other machine needs an SSH server, and is called `backup.example.com` here.
+
+Choose the user on Penny's server that will make the backups every night, and always use that one. It must be allowed to use Docker:
+if you have to type `sudo` before `docker`, use root. For that, enter `sudo -i` first, and then go back to Penny's folder with `cd`.
+
+1. **On the other machine**, make a user that is there for the backups only, and a folder for this Penny. On Debian and Ubuntu:
+
+   ```sh
+   sudo adduser --disabled-password --gecos "" penny-backup
+   sudo -u penny-backup mkdir -m 700 /home/penny-backup/.ssh /home/penny-backup/penny
+   ```
+
+   Give this user no other rights, because whoever takes over Penny's server can log in as this user too.
+2. **On Penny's server**, make a key, and show its public part. The key has no passphrase, because nobody is there at night to enter
+   one:
+
+   ```sh
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+   cat ~/.ssh/id_ed25519.pub
+   ```
+
+   If it asks whether to overwrite a key, answer `n`. You can use the key that is there, as long as it has no passphrase.
+3. **On the other machine**, allow this key. Put the whole line that `cat` showed in place of `PUBLIC_KEY`. The word `restrict` in
+   front of it turns off what a backup does not need, such as forwarding connections:
+
+   ```sh
+   echo 'restrict PUBLIC_KEY' | sudo -u penny-backup tee -a /home/penny-backup/.ssh/authorized_keys
+   sudo chmod 600 /home/penny-backup/.ssh/authorized_keys
+   ```
+
+4. **On Penny's server**, connect once by hand, so that the other machine is known from then on:
+
+   ```sh
+   ssh penny-backup@backup.example.com ls -d penny
+   ```
+
+   It shows the fingerprint of the other machine and asks whether to continue. Compare it with what
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` shows on the other machine, and answer `yes` if they are the same. Then it
+   shows `penny`. Enter the command again: now it must show `penny` without any question.
+5. **On Penny's server**, in Penny's folder, make a backup with a copy:
+
+   ```sh
+   BACKUP_COPY_TO=penny-backup@backup.example.com:penny sh scripts/backup.sh
+   ```
+
+   The last line now ends with `copied to penny-backup@backup.example.com:penny`.
+
+The folder after the colon must exist, and its name may only have letters, digits and `.` `_` `/` `~` `-`. The script never deletes
+copies on the other machine. How long you keep them is up to you, so delete old ones there before the disk is full.
+
+### Every night
+
+Cron can start the backup. As the user who made the backup above, enter `crontab -e` and add these two lines at the end, with your
+email address, the full path of Penny's folder in place of `/srv/penny` (three times), and your other machine:
+
+```text
+MAILTO=name@example.com
+30 1 * * * { date; BACKUP_COPY_TO=penny-backup@backup.example.com:penny sh /srv/penny/scripts/backup.sh; } >>/srv/penny/backups/backup.log 2>&1 || echo "The backup of Penny failed. See /srv/penny/backups/backup.log"
+```
+
+The second one is a single long line. It makes a backup at 1:30 every night, in the server's time, and adds the date and what the script
+said to `backup.log`. The folder `backups` must exist already, which it does after the first backup by hand.
+
+**Somebody has to notice when it fails.** Penny itself sends no messages.
+
+- **By email**: cron sends the sentence at the end of the line to the address in `MAILTO`, and only after a failure. This needs a mail
+  program on the server that can send to the outside, such as Postfix; without one, cron throws the message away. To see whether it
+  arrives, write `DB_CONTAINER=none` in front of `sh` in the line until the next run, which then fails.
+- **By looking**: without email, look once a week. With email, look now and then too, because nobody sends an email if cron does not
+  run at all. The last line of the log must begin with `Backup:`, the date above it must be that of the last night, and the
+  copy must have arrived:
+
+  ```sh
+  tail /srv/penny/backups/backup.log
+  ssh penny-backup@backup.example.com ls -l penny
+  ```
+
+### Backups under a hosting panel
+
+A panel may empty the repository folder on each deployment, so keep both the script and the backups outside it.
+
+1. On the server, become root with `sudo -i`, and enter `mkdir -p /srv/penny-backup`. Copy the file `scripts/backup.sh` of this repository
+   there, as `/srv/penny-backup/backup.sh`.
+2. Find the name of the database container with `docker ps`. Its image is `postgres:18-alpine`. If there are several, take the one of
+   Penny's project.
+3. Make a backup, still as root:
+
+   ```sh
+   BACKUP_DIR=/srv/penny-backup/backups DB_CONTAINER=NAME_OF_THE_DATABASE_CONTAINER sh /srv/penny-backup/backup.sh
+   ```
+
+4. Set up [a copy on another machine](#a-copy-on-another-machine) with its steps 1 to 4, as root on Penny's server. Then make a backup with
+   a copy:
+
+   ```sh
+   BACKUP_COPY_TO=penny-backup@backup.example.com:penny BACKUP_DIR=/srv/penny-backup/backups DB_CONTAINER=NAME_OF_THE_DATABASE_CONTAINER sh /srv/penny-backup/backup.sh
+   ```
+
+5. Follow [Every night](#every-night) as root, with these two lines:
+
+   ```text
+   MAILTO=name@example.com
+   30 1 * * * { date; BACKUP_COPY_TO=penny-backup@backup.example.com:penny BACKUP_DIR=/srv/penny-backup/backups DB_CONTAINER=NAME_OF_THE_DATABASE_CONTAINER sh /srv/penny-backup/backup.sh; } >>/srv/penny-backup/backups/backup.log 2>&1 || echo "The backup of Penny failed. See /srv/penny-backup/backups/backup.log"
+   ```
+
+Some panels give the container another name on each deployment, and the backup then fails. In that case, let the server look for it: write
+`DB_CONTAINER=$(docker ps -q -f name=PART_OF_THE_NAME)` in these commands, with a part of the name that stays the same and that no other
+container has.
+
+### What a backup does not hold
+
+A backup holds the database, and that is all links, clicks, users, passwords, API keys and the audit log. It does not hold:
+
+- **Your settings**: the file `.env`, or what you entered in your hosting panel.
+- **Your logo**: the file in `brand`, or in the folder that `BRAND_DIR` names.
+
+Keep a copy of both somewhere safe, for example in a password manager, and apart from the backups. Copy them again after a change.
+
+### Keep backups private
+
+A backup holds password hashes, email addresses and all links with their destinations. Only the user who made it can read the file, and
+in the example above only the user `penny-backup` can read the copy, apart from the administrators of both machines. Keep it like
+that: do not send a backup by email, put it into a repository or into a shared folder, and delete the ones that you no longer need.
+
+## Restoring
+
+The same steps bring Penny back on a new server, and take a Penny that is running back to an earlier backup. **A restore replaces
+everything that is in the database now.**
+
+Afterwards, everything is as it was at the moment of the backup. Links, users and clicks added since are gone. What was removed since is
+back: users who were removed can log in again, and API keys that were revoked work again.
+
+Under a hosting panel, follow [Restoring under a hosting panel](#restoring-under-a-hosting-panel) instead.
+
+1. **Get Penny**, in the version that made the backup or a newer one. The newest always works, because Penny brings older data up to date
+   when it starts. One that is older than the backup may refuse to start.
+
+   - **On a new server**, install Docker with Compose, and get Penny's repository:
+
+     ```sh
+     git clone ADDRESS_OF_THE_REPOSITORY penny
+     cd penny
+     ```
+
+     Put your saved `.env` into this folder, and your logo into `brand`. If the `.env` is lost, make a new one as described under "First
+     run" in the `README.md`. `POSTGRES_PASSWORD` may be another one than before.
+   - **Where Penny is installed already**, go to its folder, and leave `POSTGRES_PASSWORD` as it is: the database there knows only this one.
+
+   All further commands are for this folder.
+2. **Put the backup into place**, under the name `backups/restore.dump`. Take the name of the backup that you want in place of
+   `penny-20270115-013000.dump`.
+
+   - **From this server**:
+
+     ```sh
+     cp backups/penny-20270115-013000.dump backups/restore.dump
+     ```
+
+   - **From the other machine**: a new server first needs a key that is allowed there, so follow steps 2 to 4 of
+     [A copy on another machine](#a-copy-on-another-machine). If the old server is lost, also delete its line from
+     `/home/penny-backup/.ssh/authorized_keys` there. Then see which backups there are, and get one:
+
+     ```sh
+     ssh penny-backup@backup.example.com ls penny
+     mkdir -p -m 700 backups
+     scp penny-backup@backup.example.com:penny/penny-20270115-013000.dump backups/restore.dump
+     ```
+
+3. **Only where Penny is installed already**: make a backup of what is there now, in case you need it after all. If the database is not
+   running, start it first with `docker compose up -d --wait postgres`.
+
+   ```sh
+   sh scripts/backup.sh
+   ```
+
+4. **Build Penny, start the database, and check the backup.** On a new server, the first line takes some minutes.
+
+   ```sh
+   docker compose build --pull
+   docker compose up -d --wait postgres
+   docker compose exec -T postgres pg_restore -f /dev/null < backups/restore.dump
+   ```
+
+   The last line reads the backup to its end, and shows nothing if it is whole. If it shows an error, repeat step 2 or take another
+   backup. Nothing has changed so far.
+5. **Stop the app.** From now until step 8, links do not work. On a new server, there is nothing to stop yet, and the command does no harm.
+
+   ```sh
+   docker compose stop app
+   ```
+
+6. **The next two commands delete everything in this Penny's database: all links, clicks and users. This cannot be undone.** Check with
+   `pwd` that you are in the folder of the right Penny. Then empty the database:
+
+   ```sh
+   docker compose exec postgres dropdb -U penny penny
+   docker compose exec postgres createdb -U penny penny
+   ```
+
+   Both show nothing if they worked. If the first one says that the database is being accessed by other users, something still uses it:
+   repeat step 5, close any `psql`, and enter both commands again.
+7. **Restore the backup**:
+
+   ```sh
+   docker compose exec -T postgres pg_restore -U penny -d penny --exit-on-error --single-transaction < backups/restore.dump
+   ```
+
+   It shows nothing if it worked. If it shows an error, nothing was restored: the database is still empty, and the backup is
+   unharmed. Correct the cause, such as a full disk, or put another backup into place as in step 2. Then repeat from step 6.
+8. **Start everything**:
+
+   ```sh
+   docker compose up -d --wait
+   ```
+
+9. **On a new server**, set up HTTPS as for a first installation, see [Which setup is yours?](#which-setup-is-yours), and let the domain
+   point to the new server.
+10. **Check that it worked**:
+
+    - Open your domain and log in, with the password from the time of the backup. Penny does not ask for a setup token, because the admin
+      came with the backup. If it does ask for one, the database is empty: repeat from step 5. If it asks again, the backup was made from
+      an empty Penny, so repeat from step 2 with another one.
+    - Open a short link that you know.
+    - Count what is there. The figures must be the same as when you [tried this backup](#trying-a-backup), except for clicks that came in
+      since the restore:
+
+      ```sh
+      docker compose exec postgres psql -U penny -d penny -c "SELECT (SELECT count(*) FROM links) AS links, (SELECT count(*) FROM clicks) AS clicks, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM api_keys) AS api_keys"
+      ```
+
+      `links` includes deleted ones, whose short addresses stay taken.
+11. **Tidy up**: delete the file from step 2. On a new server, also set up the [backup for every night](#every-night) again.
+
+    ```sh
+    rm backups/restore.dump
+    ```
+
+If something was printed after the backup was made, create its links again at once, with the same short addresses, before someone else
+takes them.
+
+### Restoring under a hosting panel
+
+1. On a new server, first set up Penny as described in [Hosting panels](#hosting-panels) and deploy it, with your saved settings and logo.
+   Do not create an account. The version must be the one that made the backup, or a newer one.
+2. On the server, become root with `sudo -i`, and enter `mkdir -p /srv/penny-backup`. Put the backup there, as in step 2 above, but with
+   `/srv/penny-backup/restore.dump` in place of `backups/restore.dump`. The backups of this server are in `/srv/penny-backup/backups`. If
+   Penny was in use here, also make a backup of what is there now, as in [Backups under a hosting panel](#backups-under-a-hosting-panel).
+3. Find the names of both containers with `docker ps`, and check the backup. This shows nothing if the backup is whole, and changes nothing:
+
+   ```sh
+   docker exec -i NAME_OF_THE_DATABASE_CONTAINER pg_restore -f /dev/null < /srv/penny-backup/restore.dump
+   ```
+
+4. Stop the app. From now until step 7, links do not work.
+
+   ```sh
+   docker stop NAME_OF_THE_APP_CONTAINER
+   ```
+
+5. **The next two commands delete everything in this Penny's database: all links, clicks and users. This cannot be undone.** Check that it
+   is the database container of the right Penny. Then empty the database:
+
+   ```sh
+   docker exec NAME_OF_THE_DATABASE_CONTAINER dropdb -U penny penny
+   docker exec NAME_OF_THE_DATABASE_CONTAINER createdb -U penny penny
+   ```
+
+   Both show nothing if they worked. If the first one says that the database is being accessed by other users, the panel may have started
+   the app again: repeat from step 4.
+6. Restore the backup. It shows nothing if it worked. After an error, the database is empty and the backup unharmed: correct the cause, and
+   repeat from step 5.
+
+   ```sh
+   docker exec -i NAME_OF_THE_DATABASE_CONTAINER pg_restore -U penny -d penny --exit-on-error --single-transaction < /srv/penny-backup/restore.dump
+   ```
+
+7. Start the app:
+
+   ```sh
+   docker start NAME_OF_THE_APP_CONTAINER
+   ```
+
+8. Check that it worked as in step 10 above, with `docker exec NAME_OF_THE_DATABASE_CONTAINER` in place of
+   `docker compose exec postgres`. Then delete `/srv/penny-backup/restore.dump`.
+
+## Trying a backup
+
+A backup that nobody ever restored is only a hope. So try one every few months, and after each update of Penny. This happens in a
+database of its own without a network, so the running Penny is not affected. It works on Penny's server and on any other computer with
+Docker, and needs about as much free disk space as Penny's database.
+
+1. Start an empty database, and wait until it is ready:
+
+   ```sh
+   docker run -d --name penny-try --network none -e POSTGRES_USER=penny -e POSTGRES_PASSWORD=only-for-trying postgres:18-alpine
+   until docker exec penny-try pg_isready -q -h 127.0.0.1 -U penny; do sleep 1; done
+   ```
+
+   If this takes longer than a minute, stop it with Ctrl+C, and see with `docker logs penny-try` what is wrong.
+2. Restore the backup into it, with its path in place of `backups/penny-20270115-013000.dump`. Best take one from the other machine. It
+   shows nothing if it worked:
+
+   ```sh
+   docker exec -i penny-try pg_restore -U penny -d penny --exit-on-error --single-transaction < backups/penny-20270115-013000.dump
+   ```
+
+3. Count what is there:
+
+   ```sh
+   docker exec penny-try psql -U penny -d penny -c "SELECT (SELECT count(*) FROM links) AS links, (SELECT count(*) FROM clicks) AS clicks, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM api_keys) AS api_keys"
+   ```
+
+   Compare this with the same count in the running Penny, which the command in step 10 of [Restoring](#restoring) shows. The running one may
+   have a little more, from the time since the backup.
+4. Remove the trial database with its data:
+
+   ```sh
+   docker rm -f -v penny-try
+   ```
+
+## Deleting old clicks
+
+Penny keeps clicks until you delete them. Deleting cannot be undone, so back up the database first. In Penny's folder, run this, with the
+name that the script shows in the second line:
+
+```sh
+sh scripts/backup.sh
+mv backups/penny-20270115-093000.dump backups/penny-before-cleanup.dump
+```
+
+Under its new name, the script does not delete it. [Keep it private](#keep-backups-private), and delete it when you no longer need it.
+Then delete the old clicks, here those older than 12 months:
 
 ```sh
 docker compose exec postgres psql -U penny -d penny -c "DELETE FROM clicks WHERE ts < now() - interval '12 months'"
@@ -286,8 +656,8 @@ docker compose exec postgres psql -U penny -d penny -c "DELETE FROM clicks WHERE
 
 The figures and CSV files no longer hold these clicks. The total in the "Clicks" column of the list stays as it is.
 
-Under a hosting panel, start the two commands with `docker exec NAME_OF_THE_DATABASE_CONTAINER` in place of
-`docker compose exec -T postgres` and `docker compose exec postgres`.
+Under a hosting panel, make the backup as in [Backups under a hosting panel](#backups-under-a-hosting-panel), and start the last command
+with `docker exec NAME_OF_THE_DATABASE_CONTAINER` in place of `docker compose exec postgres`.
 
 ## Check that it works
 

@@ -54,7 +54,8 @@ It is one of the checks before merging.
 **Steps of a restore**
 
 1. Get Penny in the version that made the backup, or a newer one, with its `.env`.
-2. Start only the database, and stop the app if it runs.
+2. Build Penny, start only the database, and read the whole backup with `pg_restore -f /dev/null`, before anything is deleted. Then stop the app if
+   it runs.
 3. Drop and create the database `penny`. The guide says in bold that this deletes what is there.
 4. Restore with `pg_restore --exit-on-error --single-transaction`.
 5. Start everything with `docker compose up -d --wait`.
