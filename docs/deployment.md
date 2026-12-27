@@ -305,6 +305,8 @@ sh scripts/backup.sh
 It writes one file with all of Penny's data to the folder `backups`, checks that the file can be read to its end, and shows its name,
 such as `penny-20270115-013000.dump`. The time in the name is in UTC. Links keep working meanwhile.
 
+The script is made for Linux servers. On a computer with Windows, run it in WSL, because it stops with an error in Git Bash.
+
 If something fails, the last line begins with `backup.sh:` and says what. Then nothing older is deleted, and no incomplete file is left
 that looks like a backup. A file that ends in `.partial` is never a backup. If one is left, for example after a power cut, you may
 delete it while no backup is running.

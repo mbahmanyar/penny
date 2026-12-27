@@ -1,6 +1,6 @@
 # Restore test
 
-Rows 1 to 6 of [quickstart.md](../quickstart.md), by the steps of "Backups", "Restoring" and "Trying a backup" in `docs/deployment.md`.
+Rows 1 to 6, 10 and 14 of [quickstart.md](../quickstart.md). Rows 1 to 6 follow the steps of "Backups", "Restoring" and "Trying a backup" in `docs/deployment.md`.
 
 - **Date**: 2026-12-27
 - **Versions**: Penny at commit `0d5c38f`, PostgreSQL 18.7, Docker 29.5.3, Compose 5.1.4, Ubuntu 24.04 under WSL 2
@@ -46,3 +46,37 @@ first build without the cache, reading the guide, typing, and moving the domain.
 | 6 | Try a backup beside the running Penny | Same counts; Penny keeps answering |
 
 Penny writes clicks every 5 seconds. A backup made within that time after a click does not hold it yet.
+
+## Updating and going back
+
+Rows 10 and 14, by the steps of "Updating", "Before updating to 1.0.0" and "Going back" in `docs/deployment.md`.
+
+- **Date**: 2026-12-27
+- **Versions**: from commit `1ce48e3`, the state before this feature, to commit `9c8e0d6` and back. There was no tag `v1.0.0` yet, so the
+  commit was used in its place
+- **Settings of the older version**: the removed `PROXY_PROVIDER` value, a header name of its own and a trusted range
+- **Result**: passed
+
+| Table | Rows before the update | After the update | After going back |
+| --- | --- | --- | --- |
+| `users` | 2 | Same | Same |
+| `sessions` | 1 | Same | Same |
+| `password_tokens` | 1 | Same | Same |
+| `links` | 4 | Same | Same |
+| `clicks` | 60 | Same | Same |
+| `api_keys` | 1 | Same | Same |
+| `audit_log` | 4 at the backup, 5 at the update | Same | Same as at the backup |
+| `schema_migrations` | 1 | Same | Same |
+
+"Same" means the same number of rows and the same checksum over all of them. The fifth row of `audit_log` is the login limit that the check below
+reached.
+
+| Check | Result |
+| --- | --- |
+| Update without the steps before 1.0.0 | Penny refuses to start: "PROXY_PROVIDER must be none or cloudflare" |
+| The older version after the steps | Starts, no warnings, the login still works |
+| Failed logins, before and after the update | One visitor is stopped at the sixth attempt, another one is not affected |
+| After the update | Links and the login work, no warnings |
+| After going back | Links and the login work. A link created after the update is gone, as the guide says |
+
+The backup before going back ran in Ubuntu 24.04 under WSL 2. In Git Bash on Windows the script stops with an error, and the guide now says so.
