@@ -1,6 +1,6 @@
 # PRD: Penny, a small self-hosted link shortener
 
-Dec 20, 2026 · updated Dec 27, 2026 · @Bita
+Dec 20, 2026 · updated Dec 27, 2026
 
 ## Overview
 
