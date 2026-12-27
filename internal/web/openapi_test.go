@@ -205,6 +205,9 @@ func TestTheDescriptionHasEveryError(t *testing.T) {
 		if path != openAPIPath {
 			want = append(want, "400", "401", "422", "429", "500")
 		}
+		if strings.HasSuffix(path, "/stats") { // figures wait for their turn, but not for long
+			want = append(want, "503")
+		}
 		switch method {
 		case http.MethodPost:
 			want = append(want[1:], "201", "403", "409", "413")
@@ -223,7 +226,9 @@ func TestTheDescriptionHasEveryError(t *testing.T) {
 			}
 			content := at(object(response), "content", "application/json")
 			code := fmt.Sprint(at(content, "example", "error")["code"])
-			if known, ok := apiErrors[code]; !ok || fmt.Sprint(known.status) != status {
+			known, ok := apiErrors[code]
+			usual := fmt.Sprint(known.status) == status || code == codeInternal && status == "503"
+			if !ok || !usual {
 				t.Errorf("%s: the example of a %s has the code %s", name, status, code)
 			} else if got := at(content, "example", "error")["message"]; got != known.message {
 				t.Errorf("%s: the message of %s is %q, want %q", name, code, got, known.message)

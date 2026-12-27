@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -481,6 +482,85 @@ func TestOverviewWithoutFigures(t *testing.T) {
 	page := body(t, res)
 	wantOnPage(t, "no figures", page, "Something went wrong")
 	wantNotOnPage(t, "no figures", page, "Total clicks", noClicks)
+}
+
+// Reading the figures of many clicks takes long. It must not stop links, and
+// nobody may wait for figures without an answer.
+func TestFiguresDoNotStopLinks(t *testing.T) {
+	pool := dbtest.Pool(t)
+	config := pool.Config()
+	config.MaxConns = 4
+	few, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(few.Close)
+	s := newSiteOn(t, testBase, few)
+	admin := sessionCookie(t, s.post("/setup", s.setupValues()))
+	path := s.addLink(admin, url.Values{"slug": {"sale"}})
+	key := s.newKey(admin, keyValues("Script", "read", ""))
+
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() { _ = tx.Rollback(context.Background()) })
+	t.Cleanup(release)
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE clicks IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	// Without a limit on waiting, the visitor gives up at the time at which the
+	// server does.
+	ctx, leave := context.WithTimeout(t.Context(), 30*time.Second)
+	defer leave()
+	send := func(r *http.Request) chan *http.Response {
+		answer := make(chan *http.Response, 1)
+		go func() { answer <- s.do(r.WithContext(ctx)) }()
+		return answer
+	}
+	reading := func() (n int) {
+		if err := pool.QueryRow(t.Context(),
+			"SELECT count(*) FROM pg_locks WHERE relation = 'clicks'::regclass AND NOT granted").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var first []chan *http.Response
+	for range 2 {
+		first = append(first, send(s.getRequest("/app/analytics", admin)))
+	}
+	for deadline := time.Now().Add(20 * time.Second); reading() != 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first pages do not read figures")
+		}
+	}
+
+	pages, answers := []string{"/app/analytics", "/app/analytics.csv", path, path + "/clicks.csv"}, map[string]chan *http.Response{}
+	for _, address := range pages {
+		answers[address] = send(s.getRequest(address, admin))
+	}
+	forPrograms := []string{statsPath, "/api/v1/links/1/stats"}
+	for _, address := range forPrograms {
+		answers[address] = send(s.apiRequest(http.MethodGet, address, key, ""))
+	}
+	for range 20 {
+		wantStatus(t, "a short link meanwhile", s.get("/sale"), 302)
+	}
+	wantStatus(t, "another page meanwhile", s.get("/app", admin), 200)
+
+	for _, address := range pages {
+		res := <-answers[address]
+		wantStatus(t, address, res, 503)
+		wantNoFile(t, address, res)
+		wantOnPage(t, address, body(t, res), "Temporarily unavailable", "Too many figures are being read right now. Please try again in a moment.")
+	}
+	for _, address := range forPrograms {
+		wantAPIError(t, address, <-answers[address], 503, "internal")
+	}
+	release()
+	for _, answer := range first {
+		wantStatus(t, "the page that was first", <-answer, 200)
+	}
 }
 
 func TestAnalyticsInTheNavigation(t *testing.T) {

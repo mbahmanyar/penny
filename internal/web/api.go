@@ -84,12 +84,17 @@ type problemAnswer struct {
 	Fields  users.FieldErrors `json:"fields,omitzero"`
 }
 
-// apiError ends the request. Every error of the API is written here. The fields
-// belong to codeInvalidFields alone.
+// apiError ends the request, with the status of the code. The fields belong to
+// codeInvalidFields alone.
 func (s *Server) apiError(c *gin.Context, code string, fields users.FieldErrors) {
+	s.apiErrorAs(c, apiErrors[code].status, code, fields)
+}
+
+// apiErrorAs is apiError with another status: codeInternal can also be a 503.
+// Every error of the API is written here.
+func (s *Server) apiErrorAs(c *gin.Context, status int, code string, fields users.FieldErrors) {
 	c.Abort()
-	known := apiErrors[code]
-	s.sendJSON(c, known.status, errorAnswer{problemAnswer{Code: code, Message: known.message, Fields: fields}})
+	s.sendJSON(c, status, errorAnswer{problemAnswer{Code: code, Message: apiErrors[code].message, Fields: fields}})
 }
 
 // sendJSON writes an answer of the API. It is built first, so that an error never

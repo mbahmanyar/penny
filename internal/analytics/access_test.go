@@ -77,7 +77,7 @@ func TestUsersAndKeysGetOnlyTheirOwnFigures(t *testing.T) {
 					t.Errorf("%s, %+v: got %+v, want %+v", tc.who.Name, f, got, own)
 				}
 				if got := s.overviewFile(t, tc.who, f, Range{}); !reflect.DeepEqual(got, ownFile) {
-					t.Errorf("%s, %+v: the file is %q, want %q", tc.who.Name, f, got.Content, ownFile.Content)
+					t.Errorf("%s, %+v: the file is %q, want %q", tc.who.Name, f, got.text(), ownFile.text())
 				}
 			}
 		}
@@ -128,19 +128,19 @@ func TestFiguresAndFileOfSomeoneElsesLink(t *testing.T) {
 		}
 		ownFile, err := s.LinkFile(t.Context(), tc.owner, tc.link, Range{}, short)
 		if err != nil || clicksIn(t, lines(t, ownFile)) != tc.clicks {
-			t.Fatalf("link %d: the file is %q, %v", tc.link, ownFile.Content, err)
+			t.Fatalf("link %d: the file is %q, %v", tc.link, ownFile.text(), err)
 		}
 		if got, err := s.OfLink(t.Context(), admin, tc.link, Range{}); err != nil || !reflect.DeepEqual(got, own) {
 			t.Errorf("link %d: the admin gets %+v, %v, want %+v", tc.link, got, err, own)
 		}
 		if got, err := s.LinkFile(t.Context(), admin, tc.link, Range{}, short); err != nil || !reflect.DeepEqual(got, ownFile) {
-			t.Errorf("link %d: the admin gets the file %q, %v, want %q", tc.link, got.Content, err, ownFile.Content)
+			t.Errorf("link %d: the admin gets the file %q, %v, want %q", tc.link, got.text(), err, ownFile.text())
 		}
 		if got, err := s.OfLink(t.Context(), tc.nobody, tc.link, Range{}); !errors.Is(err, users.ErrNotFound) || !reflect.DeepEqual(got, Figures{}) {
 			t.Errorf("link %d: %s gets %+v, %v", tc.link, tc.nobody.Name, got, err)
 		}
 		if got, err := s.LinkFile(t.Context(), tc.nobody, tc.link, Range{}, short); !errors.Is(err, users.ErrNotFound) || !reflect.DeepEqual(got, File{}) {
-			t.Errorf("link %d: %s gets the file %q, %v", tc.link, tc.nobody.Name, got.Content, err)
+			t.Errorf("link %d: %s gets the file %q, %v", tc.link, tc.nobody.Name, got.text(), err)
 		}
 	}
 }
