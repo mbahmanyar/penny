@@ -148,7 +148,7 @@ Each click stores: time, link, country, device type, OS, browser, referrer domai
 - **Per link**: total and unique clicks, clicks over time (hourly for the last 24 hours, otherwise daily), top countries, devices, browsers, operating systems and referrers, and QR versus direct.
 - **Overview**: the same figures across all visible links, the top 10 links, and a tag filter to compare campaigns.
 - **Ranges**: 24 hours, 7, 30 and 90 days, and custom. Days follow the instance time zone.
-- **CSV export**: clicks per link per day for the selected range and filters. Cells starting with `=`, `+`, `-` or `@`, or with one of them after a `;`, are escaped so spreadsheets do not run them as formulas.
+- **CSV export**: clicks per link per day for the selected range and filters. Cells starting with `=`, `+`, `-` or `@`, or with one of them after a `;`, a tab or a line break, are escaped so spreadsheets do not run them as formulas.
 - New clicks appear within 60 seconds. Raw events are kept until deleted by hand; there are no rollup tables in v1.
 
 ### G. REST API

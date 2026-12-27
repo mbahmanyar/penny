@@ -10,12 +10,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"penny/internal/attempts"
+	"penny/internal/chars"
 	"penny/internal/db/sqlc"
 	"penny/internal/password"
 )
@@ -217,8 +219,10 @@ func nameProblem(name string) string {
 		return "Enter a name."
 	case n > 100:
 		return "Use at most 100 characters."
-	case !utf8.ValidString(name) || strings.ContainsRune(name, 0):
+	case !utf8.ValidString(name):
 		return "Use only letters, digits and common symbols."
+	case strings.ContainsFunc(name, unicode.IsControl) || strings.ContainsFunc(name, chars.ChangesDirection):
+		return "This name may hold invisible characters. Type it instead of pasting it."
 	}
 	return ""
 }

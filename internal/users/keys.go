@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -72,8 +71,6 @@ func (in KeyInput) clean(today time.Time) (name string, expiresOn *time.Time, pr
 	name = strings.TrimSpace(in.Name)
 	if text := nameProblem(name); text != "" {
 		problems["name"] = text
-	} else if strings.ContainsFunc(name, unicode.IsControl) {
-		problems["name"] = "Use only letters, digits and common symbols."
 	}
 	if in.Scope != ScopeRead && in.Scope != ScopeReadWrite {
 		problems["scope"] = "Choose what the key may do."

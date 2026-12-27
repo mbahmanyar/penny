@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"penny/internal/chars"
 	"penny/internal/destination"
 	"penny/internal/users"
 )
@@ -161,8 +162,8 @@ func cleanTags(list []string) (tags []string, problem string) {
 		if utf8.RuneCountInString(tag) > maxTag {
 			return tags, "Use at most 50 characters for each tag."
 		}
-		if textProblem(tag) != "" {
-			return tags, badCharacters
+		if problem := textProblem(tag); problem != "" {
+			return tags, problem
 		}
 		tags = append(tags, tag)
 	}
@@ -174,14 +175,19 @@ func cleanTags(list []string) (tags []string, problem string) {
 
 func cleanTag(tag string) string { return strings.ToLower(strings.TrimSpace(tag)) }
 
-const badCharacters = "Use only letters, digits and common symbols."
+const (
+	badCharacters    = "Use only letters, digits and common symbols."
+	hiddenCharacters = "This text may hold invisible characters. Type it instead of pasting it."
+)
 
 func textProblem(text string) string {
 	switch {
 	case utf8.RuneCountInString(text) > maxText:
 		return "Use at most 200 characters."
-	case !utf8.ValidString(text) || strings.ContainsFunc(text, unicode.IsControl):
+	case !utf8.ValidString(text):
 		return badCharacters
+	case strings.ContainsFunc(text, unicode.IsControl) || strings.ContainsFunc(text, chars.ChangesDirection):
+		return hiddenCharacters
 	}
 	return ""
 }

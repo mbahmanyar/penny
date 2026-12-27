@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"penny/internal/db/sqlc"
 	"penny/internal/links"
@@ -59,7 +61,7 @@ func (s *Service) file(ctx context.Context, which sqlc.CountClicksParams, p Peri
 	_ = w.Write(columns) // Error reports what goes wrong, here and below
 	for _, row := range rows {
 		_ = w.Write([]string{
-			days[row.Position-1].Format(time.DateOnly), short(row.Slug), safeCell(row.Title),
+			days[row.Position-1].Format(time.DateOnly), safeCell(short(row.Slug)), safeCell(row.Title),
 			safeCell(strings.Join(row.Tags, ", ")), safeCell(row.OwnerName),
 			strconv.FormatInt(row.Clicks, 10), strconv.FormatInt(row.Visitors, 10),
 		})
@@ -71,10 +73,30 @@ func (s *Service) file(ctx context.Context, which sqlc.CountClicksParams, p Peri
 	return File{First: days[0], Last: days[len(days)-1], Content: content.Bytes()}, nil
 }
 
-// safeCell keeps a spreadsheet from running text as a formula.
+// safeCell keeps a spreadsheet from running text as a formula. With some regional
+// settings, a spreadsheet splits a file at ";" or a tab and not at ",". A ";", a
+// tab or a line break within a text then starts a cell, so each such part counts
+// like a text.
 func safeCell(text string) string {
-	if strings.IndexAny(text, "=+-@") == 0 {
-		return "'" + text
+	var safe strings.Builder
+	for text != "" {
+		end := strings.IndexAny(text, ";\t\r\n") + 1
+		if end == 0 {
+			end = len(text)
+		}
+		if startsFormula(text[:end]) {
+			safe.WriteByte('\'')
+		}
+		safe.WriteString(text[:end])
+		text = text[end:]
 	}
-	return text
+	return safe.String()
+}
+
+// startsFormula reports whether a spreadsheet may take a cell for a formula. It
+// looks past white space and quotes, and knows the full-width forms of the signs.
+func startsFormula(cell string) bool {
+	cell = strings.TrimLeftFunc(cell, func(r rune) bool { return r == '"' || unicode.IsSpace(r) })
+	first, _ := utf8.DecodeRuneInString(cell)
+	return strings.ContainsRune("=+-@\uff1d\uff0b\uff0d\uff20", first)
 }

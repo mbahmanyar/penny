@@ -312,6 +312,10 @@ func TestSafeCells(t *testing.T) {
 		{"-1", []string{"-a", "-b"}, "-A", []string{"'-1", "'-a, -b", "'-A"}},
 		{"@sum", []string{"@a"}, "@A", []string{"'@sum", "'@a", "'@A"}},
 		{"=", []string{"="}, "=", []string{"'=", "'=", "'="}},
+		// A cell can also start after a ";", in every text column.
+		{"x;=1", []string{"a;+2", "b; @c"}, "A;\"-3", []string{"x;'=1", "a;'+2, b;' @c", "A;'\"-3"}},
+		{" =1", []string{"b;=2"}, "A\n=3", []string{"' =1", "b;'=2", "A\n'=3"}},
+		{"x", []string{"a"}, "A\t=3", []string{"x", "a", "A\t'=3"}},
 		// The rest stays as it is.
 		{"1=1", []string{"a", "=b", "@c"}, "A-B", []string{"1=1", "a, =b, @c", "A-B"}},
 		{"'=1", []string{"a@b"}, "'", []string{"'=1", "a@b", "'"}},
@@ -325,6 +329,43 @@ func TestSafeCells(t *testing.T) {
 		if len(got) != 1 || !slices.Equal(got[0][2:5], tc.want) {
 			t.Errorf("the lines are %q, want %q", got, tc.want)
 		}
+	}
+}
+
+// Some spreadsheets split a file at ";" or a tab and not at ",". Then a ";", a tab
+// or a line break within a text starts a cell, and no such cell may start a
+// formula.
+func TestSafeCellsAfterASemicolon(t *testing.T) {
+	for text, want := range map[string]string{
+		"a;=1": "a;'=1", "a;+1": "a;'+1", "a;-1": "a;'-1", "a;@b": "a;'@b",
+		"=1;=2;x;=3": "'=1;'=2;x;'=3", "a;;=1": "a;;'=1", ";=1": ";'=1",
+		// The "'" goes where the cell starts, before white space and quotes.
+		"a; =1": "a;' =1", "a; \t\u00a0\u3000=1": "a; \t'\u00a0\u3000=1",
+		`a;"=1`: `a;'"=1`, `a; "" =1`: `a;' "" =1`, `"=1`: `'"=1`, ` =1`: `' =1`, "\t=1": "\t'=1", "x\t=1": "x\t'=1", ` "@b`: `' "@b`,
+		// Line breaks start a new row.
+		"a\n=1": "a\n'=1", "a\r\n-1": "a\r\n'-1", "a\r+1": "a\r'+1", "a;\n=1": "a;\n'=1",
+		// The full-width forms of the signs.
+		"\uff1d1": "'\uff1d1", "\uff0b1": "'\uff0b1", "\uff0d1": "'\uff0d1", "\uff20b": "'\uff20b",
+		"a;\uff1d1": "a;'\uff1d1", "a; \"\uff20b": "a;' \"\uff20b",
+		// The rest stays as it is.
+		"a; b=1": "a; b=1", "a;'=1": "a;'=1", "1;2=3": "1;2=3", "a; ": "a; ", "a;": "a;", ";": ";", `"`: `"`, " ": " ",
+		"a, =1": "a, =1", "a\uff1b=1": "a\uff1b=1", "Zeile\nzwei; mehr": "Zeile\nzwei; mehr",
+	} {
+		if got := safeCell(text); got != want {
+			t.Errorf("%q became %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestSafeAddresses(t *testing.T) {
+	s := start(t, 1, tuesday, time.UTC)
+	s.add(t, seen{at: tuesday.Add(-time.Hour)})
+	f, err := s.LinkFile(t.Context(), ali, 1, Range{}, func(string) string { return "https://a;=1" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(t, f); got[0][1] != "https://a;'=1" {
+		t.Errorf("the address is %q", got[0][1])
 	}
 }
 
