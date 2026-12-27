@@ -133,6 +133,7 @@ An empty `format` or `size` is refused. The code contains `BASE_URL`; the descri
 | 422 | `invalid_fields` | Wrong, unknown or missing fields or parameters |
 | 429 | `rate_limited` | Too many requests with this key; `Retry-After` has the seconds to wait |
 | 500 | `internal` | Something went wrong inside Penny |
+| 503 | `internal` | Only for statistics: too many are being read right now. Try again in a moment |
 
 A request that is not valid HTTP, such as one for `/api/v1/%zz` (400) or with headers beyond the size limit (431), is answered in plain
 text before Penny sees it, not with this error.

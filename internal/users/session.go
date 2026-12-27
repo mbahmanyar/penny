@@ -14,9 +14,6 @@ const SessionLength = 30 * 24 * time.Hour
 // the account was deactivated, or its password changed, since u was read.
 func (s *Service) startSession(ctx context.Context, q *sqlc.Queries, u User) (string, error) {
 	now := s.now()
-	if err := q.DeleteExpiredSessions(ctx, now); err != nil {
-		return "", err
-	}
 	token, hash := newToken()
 	created, err := q.CreateSession(ctx, sqlc.CreateSessionParams{
 		TokenHash: hash, UserID: u.ID, PasswordHash: u.passwordHash, ExpiresAt: now.Add(SessionLength),
@@ -26,6 +23,10 @@ func (s *Service) startSession(ctx context.Context, q *sqlc.Queries, u User) (st
 	}
 	if created == 0 {
 		return "", ErrNotFound
+	}
+	// After the user was locked, as in every change to an account.
+	if err := q.DeleteExpiredSessions(ctx, now); err != nil {
+		return "", err
 	}
 	return token, nil
 }

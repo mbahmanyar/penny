@@ -17,9 +17,6 @@ func TestAddressRules(t *testing.T) {
 		{"none", "X-Forwarded-For", ranges, "X-Forwarded-For", ""},
 		{"cloudflare", "", ranges, "CF-Connecting-IP", ""},
 		{"cloudflare", "X-Other", ranges, "X-Other", ""},
-		{"arvancloud", "X-Other", ranges, "X-Other", ""},
-		{"arvancloud", "", ranges, "", "CLIENT_IP_HEADER"},
-		{"arvancloud", "", "", "", "CLIENT_IP_HEADER"},
 		{"cloudflare", "", "", "", "TRUSTED_PROXIES"},
 		{"none", "X-Forwarded-For", "", "", "TRUSTED_PROXIES"},
 		{"none", "X-Forwarded-For", " , ", "", "TRUSTED_PROXIES"},
@@ -59,8 +56,6 @@ func TestCountryHeader(t *testing.T) {
 		{"cloudflare", "", "", ranges, "CF-IPCountry", ""},
 		{"cloudflare", "", "X-Country", ranges, "X-Country", ""},
 		{"cloudflare", "X-Forwarded-For", "", ranges, "CF-IPCountry", ""},
-		{"arvancloud", "X-Other", "", ranges, "", ""},
-		{"arvancloud", "X-Other", "X-Country", ranges, "X-Country", ""},
 
 		{"cloudflare", "", "Not a header", ranges, "", "COUNTRY_HEADER"},
 		{"cloudflare", "", "X-Country:", ranges, "", "COUNTRY_HEADER"},
@@ -69,8 +64,6 @@ func TestCountryHeader(t *testing.T) {
 		{"none", "", "X-Country", ranges, "", "TRUSTED_PROXIES COUNTRY_HEADER"},
 		{"none", "Not a header", "Not a header", "", "", "CLIENT_IP_HEADER TRUSTED_PROXIES COUNTRY_HEADER"},
 		{"cloudflare", "", "X-Country", "", "", "TRUSTED_PROXIES"},
-		// Only the first setting is missing here.
-		{"arvancloud", "", "X-Country", ranges, "", "CLIENT_IP_HEADER"},
 	} {
 		v := valid()
 		v["PROXY_PROVIDER"], v["CLIENT_IP_HEADER"], v["COUNTRY_HEADER"], v["TRUSTED_PROXIES"] = tc.provider, tc.address, tc.country, tc.trusted
@@ -87,5 +80,15 @@ func TestCountryHeader(t *testing.T) {
 		if got := strings.Join(named, " "); got != tc.problems || cfg.Proxy.CountryHeader != tc.want {
 			t.Errorf("%+v: header %q, %v", tc, cfg.Proxy.CountryHeader, err)
 		}
+	}
+}
+
+func TestProxyProviderMessage(t *testing.T) {
+	v := valid()
+	v["PROXY_PROVIDER"] = "other"
+	_, err := Load(env(v))
+	const want = "invalid settings:\n  - PROXY_PROVIDER must be none or cloudflare"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
 	}
 }

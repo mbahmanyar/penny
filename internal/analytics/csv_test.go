@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 	"penny/internal/db"
 	"penny/internal/db/dbtest"
+	"penny/internal/db/sqlc"
 	"penny/internal/links"
 	"penny/internal/users"
 )
@@ -33,13 +35,24 @@ const fileQuery = "CountClicksPerLinkAndDay "
 
 func short(slug string) string { return "https://links.example.com/" + slug }
 
+// text is what a visitor gets.
+func (f File) text() []byte {
+	var text bytes.Buffer
+	if f.compressed != nil { // a failed file has none
+		if _, err := f.WriteTo(&text); err != nil {
+			panic(err)
+		}
+	}
+	return text.Bytes()
+}
+
 // lines reads a file back, without its first line.
 func lines(t *testing.T, f File) [][]string {
 	t.Helper()
-	if !bytes.HasPrefix(f.Content, []byte(emptyFile)) {
-		t.Fatalf("the file starts with %.100q", f.Content)
+	if !bytes.HasPrefix(f.text(), []byte(emptyFile)) {
+		t.Fatalf("the file starts with %.100q", f.text())
 	}
-	rest := f.Content[len(emptyFile):]
+	rest := f.text()[len(emptyFile):]
 	if bytes.Contains(rest, []byte("\xef\xbb\xbf")) {
 		t.Error("the file has a second mark")
 	}
@@ -139,7 +152,7 @@ func TestFileWithoutClicks(t *testing.T) {
 	s := start(t, 1, tuesday, time.UTC)
 	check := func(what string, f File) {
 		t.Helper()
-		wantText(t, what, string(f.Content), emptyFile)
+		wantText(t, what, string(f.text()), emptyFile)
 	}
 	check("never clicked", s.overviewFile(t, ali, links.Filter{}, Range{}))
 	s.add(t, seen{at: tuesday.Add(-time.Hour), bot: true})
@@ -312,6 +325,10 @@ func TestSafeCells(t *testing.T) {
 		{"-1", []string{"-a", "-b"}, "-A", []string{"'-1", "'-a, -b", "'-A"}},
 		{"@sum", []string{"@a"}, "@A", []string{"'@sum", "'@a", "'@A"}},
 		{"=", []string{"="}, "=", []string{"'=", "'=", "'="}},
+		// A cell can also start after a ";", in every text column.
+		{"x;=1", []string{"a;+2", "b; @c"}, "A;\"-3", []string{"x;'=1", "a;'+2, b;' @c", "A;'\"-3"}},
+		{" =1", []string{"b;=2"}, "A\n=3", []string{"' =1", "b;'=2", "A\n'=3"}},
+		{"x", []string{"a"}, "A\t=3", []string{"x", "a", "A\t'=3"}},
 		// The rest stays as it is.
 		{"1=1", []string{"a", "=b", "@c"}, "A-B", []string{"1=1", "a, =b, @c", "A-B"}},
 		{"'=1", []string{"a@b"}, "'", []string{"'=1", "a@b", "'"}},
@@ -325,6 +342,43 @@ func TestSafeCells(t *testing.T) {
 		if len(got) != 1 || !slices.Equal(got[0][2:5], tc.want) {
 			t.Errorf("the lines are %q, want %q", got, tc.want)
 		}
+	}
+}
+
+// Some spreadsheets split a file at ";" or a tab and not at ",". Then a ";", a tab
+// or a line break within a text starts a cell, and no such cell may start a
+// formula.
+func TestSafeCellsAfterASemicolon(t *testing.T) {
+	for text, want := range map[string]string{
+		"a;=1": "a;'=1", "a;+1": "a;'+1", "a;-1": "a;'-1", "a;@b": "a;'@b",
+		"=1;=2;x;=3": "'=1;'=2;x;'=3", "a;;=1": "a;;'=1", ";=1": ";'=1",
+		// The "'" goes where the cell starts, before white space and quotes.
+		"a; =1": "a;' =1", "a; \t\u00a0\u3000=1": "a; \t'\u00a0\u3000=1",
+		`a;"=1`: `a;'"=1`, `a; "" =1`: `a;' "" =1`, `"=1`: `'"=1`, ` =1`: `' =1`, "\t=1": "\t'=1", "x\t=1": "x\t'=1", ` "@b`: `' "@b`,
+		// Line breaks start a new row.
+		"a\n=1": "a\n'=1", "a\r\n-1": "a\r\n'-1", "a\r+1": "a\r'+1", "a;\n=1": "a;\n'=1",
+		// The full-width forms of the signs.
+		"\uff1d1": "'\uff1d1", "\uff0b1": "'\uff0b1", "\uff0d1": "'\uff0d1", "\uff20b": "'\uff20b",
+		"a;\uff1d1": "a;'\uff1d1", "a; \"\uff20b": "a;' \"\uff20b",
+		// The rest stays as it is.
+		"a; b=1": "a; b=1", "a;'=1": "a;'=1", "1;2=3": "1;2=3", "a; ": "a; ", "a;": "a;", ";": ";", `"`: `"`, " ": " ",
+		"a, =1": "a, =1", "a\uff1b=1": "a\uff1b=1", "Zeile\nzwei; mehr": "Zeile\nzwei; mehr",
+	} {
+		if got := safeCell(text); got != want {
+			t.Errorf("%q became %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestSafeAddresses(t *testing.T) {
+	s := start(t, 1, tuesday, time.UTC)
+	s.add(t, seen{at: tuesday.Add(-time.Hour)})
+	f, err := s.LinkFile(t.Context(), ali, 1, Range{}, func(string) string { return "https://a;=1" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(t, f); got[0][1] != "https://a;'=1" {
+		t.Errorf("the address is %q", got[0][1])
 	}
 }
 
@@ -370,14 +424,14 @@ func TestWhoGetsTheFileOfALink(t *testing.T) {
 		f, err := s.LinkFile(t.Context(), tc.actor, tc.link, Range{}, short)
 		if tc.found && (err != nil || brief(lines(t, f)) != "12-22 link-1 1/1") ||
 			!tc.found && (!errors.Is(err, users.ErrNotFound) || !reflect.DeepEqual(f, File{})) {
-			t.Errorf("%s: %q, %v", tc.name, f.Content, err)
+			t.Errorf("%s: %q, %v", tc.name, f.text(), err)
 		}
 		// A refused range must not tell that the link exists.
 		f, err = s.LinkFile(t.Context(), tc.actor, tc.link, Range{Name: RangeCustom, From: "x"}, short)
 		var problems users.FieldErrors
 		if tc.found && (!errors.As(err, &problems) || problems["from"] == "" || problems["to"] == "") ||
 			!tc.found && !errors.Is(err, users.ErrNotFound) || !reflect.DeepEqual(f, File{}) {
-			t.Errorf("%s, with a refused range: %q, %v", tc.name, f.Content, err)
+			t.Errorf("%s, with a refused range: %q, %v", tc.name, f.text(), err)
 		}
 	}
 }
@@ -411,7 +465,7 @@ func TestWhoseLinksTheFileCovers(t *testing.T) {
 	f, err := s.OverviewFile(t.Context(), ali, links.Filter{}, Range{Name: RangeCustom, From: "2026-03-02", To: "2026-03-01"}, short)
 	var problems users.FieldErrors
 	if !errors.As(err, &problems) || problems["to"] == "" || !reflect.DeepEqual(f, File{}) {
-		t.Errorf("a refused range: %q, %v", f.Content, err)
+		t.Errorf("a refused range: %q, %v", f.text(), err)
 	}
 }
 
@@ -427,7 +481,70 @@ func TestLinkDeletedWhileReadingItsFile(t *testing.T) {
 		return ctx
 	}).LinkFile(t.Context(), ali, 1, Range{}, short)
 	if !reached || !errors.Is(err, users.ErrNotFound) || !reflect.DeepEqual(f, File{}) {
-		t.Errorf("reached: %t: %q, %v", reached, f.Content, err)
+		t.Errorf("reached: %t: %q, %v", reached, f.text(), err)
+	}
+}
+
+// manyLines gives 200 links with long titles clicks on 50 days.
+func manyLines(t *testing.T) *Service {
+	t.Helper()
+	s := start(t, 200, tuesday, time.UTC)
+	exec(t, s.pool, "UPDATE links SET title = '=' || id || repeat('ü', 190), tags = ARRAY['summer', 'tag;' || id]")
+	exec(t, s.pool, `INSERT INTO clicks (id, link_id, ts, country, device, browser, os, referrer_domain, is_qr, is_bot, visitor_hash)
+		SELECT gen_random_uuid(), l.id, $1::timestamptz - day * interval '1 day', '', '', '', '', '', false, false, decode(md5(n::text), 'hex')
+		FROM links l, generate_series(1, 50) day, generate_series(1, 1 + l.id % 3) n`, tuesday)
+	return s
+}
+
+// The rows are written one by one, but the file must be what all of them together
+// give.
+func TestFileWithManyLines(t *testing.T) {
+	s := manyLines(t)
+	asked := Range{Name: Range90Days}
+	p := asked.read(t, tuesday, time.UTC)
+	rows, err := sqlc.New(s.pool).CountClicksPerLinkAndDay(t.Context(), sqlc.CountClicksPerLinkAndDayParams{
+		OwnerID: &ali.ID, StartsAt: p.Starts[0], EndsAt: p.End, Days: p.Starts,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.NewBufferString(utf8Mark)
+	w := csv.NewWriter(want)
+	_ = w.Write(columns)
+	for _, row := range rows {
+		_ = w.Write([]string{p.Starts[row.Position-1].Format(time.DateOnly), short(row.Slug), "'" + row.Title, "summer, " + row.Tags[1],
+			row.OwnerName, fmt.Sprint(row.Clicks), fmt.Sprint(row.Visitors)})
+	}
+	w.Flush()
+	got := s.overviewFile(t, ali, links.Filter{}, asked)
+	if len(rows) != 200*50 || !bytes.Equal(got.text(), want.Bytes()) {
+		t.Errorf("%d rows: the file has %d bytes, want %d", len(rows), len(got.text()), want.Len())
+	}
+}
+
+// Holding all rows takes several times as much memory as the file.
+func TestFileDoesNotHoldAllRows(t *testing.T) {
+	s := manyLines(t)
+	inUse := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	var before, atFirst uint64
+	calls := 0
+	before = inUse()
+	f, err := s.OverviewFile(t.Context(), ali, links.Filter{}, Range{Name: Range90Days}, func(slug string) string {
+		if calls++; calls == 1 { // nothing of the file is written yet
+			atFirst = inUse()
+		}
+		return short(slug)
+	})
+	if err != nil || calls != 200*50 {
+		t.Fatalf("%d rows, %v", calls, err)
+	}
+	if limit := uint64(len(f.text()) / 2); atFirst > before+limit {
+		t.Errorf("%d bytes are held at the first row of a file of %d bytes", atFirst-before, len(f.text()))
 	}
 }
 
@@ -484,7 +601,7 @@ func TestFileThatFails(t *testing.T) {
 		}
 		f, err := broken.OverviewFile(t.Context(), ali, links.Filter{}, Range{}, short)
 		if !errors.Is(err, errBroken) || !reflect.DeepEqual(f, File{}) || left.Load() > 0 {
-			t.Errorf("after %d bytes: %d bytes in the file, %v", allowed, len(f.Content), err)
+			t.Errorf("after %d bytes: %d bytes in the file, %v", allowed, len(f.text()), err)
 		}
 	}
 	if n := len(lines(t, s.overviewFile(t, ali, links.Filter{}, Range{}))); n != 200*25 {

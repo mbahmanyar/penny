@@ -1,6 +1,6 @@
 # PRD: Penny, a small self-hosted link shortener
 
-Dec 20, 2026 · updated Dec 21, 2026 · @Bita
+Dec 20, 2026 · updated Dec 27, 2026
 
 ## Overview
 
@@ -28,7 +28,7 @@ It is a personal project first. The code may be published on GitHub, so the repo
 
 | Check | Target for v1 |
 | --- | --- |
-| Redirect latency at the server | p95 under 20 ms at 100 redirects per second on a small VPS |
+| Redirect latency at the server | p95 under 20 ms at 100 redirects per second, with the processor and memory of a small VPS |
 | Click events lost under normal load | under 0.1% |
 | Fresh clone to running app | under 10 minutes with Docker Compose |
 | Tests | Redirect rules, permissions, auth and click counting are covered; all checks pass before a merge |
@@ -47,7 +47,6 @@ Everything below is in v1. The features are built in the order given under Miles
 | F | Click analytics | Totals, time series, breakdowns, CSV export |
 | G | REST API | API keys, links and stats endpoints |
 | H | MCP server | Local stdio server that uses the REST API |
-| I | Google sign-in | Optional, only for users who already exist |
 
 ## Roles
 
@@ -82,7 +81,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 **Users**
 
 1. The admin adds a user with name, email and role. The app shows a set-password link once (single use, valid 72 hours), and the admin passes it on.
-2. Forgotten password: the admin generates a new set-password link. The login page says to ask the admin.
+2. Forgotten password: the admin generates a new set-password link. The login page says to ask the admin. A user's unused link stops working when their password or email changes. When an admin is removed, deactivated or demoted, every unused link stops working, and open invitations need a new one.
 3. **Edit**: the admin can correct a user’s name and email. The account, its links and its password stay the same.
 4. **Deactivate**: the user cannot log in and their API keys stop working, but their links keep working. Reversible.
 5. **Remove**: the user’s links, with their stats, move to the admin doing the removal and keep working. Their sessions and API keys are deleted. The confirmation page shows how many links move and how many active API keys will stop.
@@ -91,7 +90,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 
 1. Emails are trimmed, lowercased and unique. Passwords have at least 10 characters, are checked against a common-password list, and are hashed with argon2id.
 2. Login errors never reveal whether an email exists.
-3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP. The limit is not per email alone, so a stranger cannot lock the admin out.
+3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP, and all of an IPv6 /48 block together may fail 60 times. The limit is not per email alone, so a stranger cannot lock the admin out.
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”. Neither affects API keys, which are revoked one by one; Settings says so.
 6. Every state-changing browser request has CSRF protection.
@@ -131,7 +130,7 @@ Rules:
 ### D. Expiry and password
 
 - **Expiry**: a date and time entered in the instance time zone and stored in UTC.
-- **Password**: 4 to 128 characters, stored as an argon2id hash. A correct password sets a signed cookie for that link, valid 24 hours; changing the password invalidates it. The limit is 5 wrong tries per link and IP in 10 minutes.
+- **Password**: 4 to 128 characters, stored as an argon2id hash. A correct password sets a signed cookie for that link, valid 24 hours; changing the password invalidates it. The limit is 5 wrong tries per link and IP in 10 minutes, and 20 per link from one IPv6 /48 block. The form advises a longer password, because short ones can be guessed.
 - An existing link password can be replaced or removed, never viewed, not even by the admin.
 
 ### E. QR codes
@@ -149,7 +148,7 @@ Each click stores: time, link, country, device type, OS, browser, referrer domai
 - **Per link**: total and unique clicks, clicks over time (hourly for the last 24 hours, otherwise daily), top countries, devices, browsers, operating systems and referrers, and QR versus direct.
 - **Overview**: the same figures across all visible links, the top 10 links, and a tag filter to compare campaigns.
 - **Ranges**: 24 hours, 7, 30 and 90 days, and custom. Days follow the instance time zone.
-- **CSV export**: clicks per link per day for the selected range and filters. Cells starting with `=`, `+`, `-` or `@` are escaped so spreadsheets do not run them as formulas.
+- **CSV export**: clicks per link per day for the selected range and filters. Cells starting with `=`, `+`, `-` or `@`, or with one of them after a `;`, a tab or a line break, are escaped so spreadsheets do not run them as formulas.
 - New clicks appear within 60 seconds. Raw events are kept until deleted by hand; there are no rollup tables in v1.
 
 ### G. REST API
@@ -188,13 +187,6 @@ The assistant works out the UTM fields from what the person says. The tool’s d
 
 MCP only creates links and reads. No tool changes or deletes a link, and link passwords cannot be set through MCP.
 
-### I. Google sign-in
-
-- Uses the OAuth 2.0 authorization code flow with PKCE and OpenID Connect. The button is hidden unless a client ID is configured.
-- It **never creates accounts**. It works only if the admin has already added a user with that email and Google reports it as verified. Otherwise the page says to ask the admin.
-- The first sign-in links the Google `sub` to the user, and later sign-ins match on `sub`. A user who has not set a password yet can use Google instead.
-- Deactivated users are refused.
-
 ## Deployment
 
 ### Behind a CDN
@@ -205,7 +197,6 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 | --- | --- | --- | --- |
 | `none` | Connection address | None | None |
 | `cloudflare` | `CF-Connecting-IP` | `CF-IPCountry` | https://www.cloudflare.com/ips-v4 and `/ips-v6` |
-| `arvancloud` | To confirm, see Open questions | To confirm | https://www.arvancloud.ir/en/ips.txt |
 
 - `CLIENT_IP_HEADER` and `COUNTRY_HEADER` override the preset, so another CDN or a header change needs no code change.
 - **These headers are trusted only when the connection comes from `TRUSTED_PROXIES`** (a list of IP ranges). Otherwise anyone could fake their IP and get around the login limits.
@@ -215,7 +206,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 
 ### Server
 
-- Docker Compose runs `app` and `postgres`, with an optional `caddy` profile for HTTPS. If the server already has a reverse proxy, such as the one Dokploy runs, leave Caddy off; Penny then uses neither port 80 nor 443. Postgres is not exposed to the internet.
+- Docker Compose runs `app` and `postgres`, and nothing else. HTTPS comes from a reverse proxy that the operator runs in front of it; Penny brings none and uses neither port 80 nor 443. The docs say what such a proxy must do, with nginx as the example. Postgres is not exposed to the internet.
 - The app listens on plain HTTP behind the proxy, runs migrations at startup, and has a `/healthz` endpoint that checks the database.
 - Configuration is by environment variables only, with a documented `.env.example`. The app refuses to start if a required one is missing.
 - **Domain change**: short links work on any host that reaches the server, so an old domain keeps working while it still points there. The dashboard and API answer only on the `BASE_URL` host.
@@ -224,7 +215,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 ### Public repository
 
 - MIT licence. No real domains, server addresses, keys or data in code, tests, docs, screenshots or git history.
-- Lint, tests, a secret scan and an image build pass before every merge. They are run by hand with the commands in the README; there is no CI service.
+- Lint, tests, a secret scan and an image build pass before every merge. They are run with the commands in the README, and GitHub Actions repeats them on every push and pull request. CI only checks: it holds no secrets, and never deploys, tags or publishes.
 
 ## Technical design
 
@@ -234,7 +225,7 @@ Penny is a monolith: one Go binary serves the dashboard, redirects and API, with
 
 - Current stable Go, Gin for routing and middleware, `pgx` with `sqlc`, `golang-migrate`, `log/slog` JSON logs.
 - Frontend: Go `html/template`, htmx, hand-written CSS and uPlot, embedded in the binary. No Node build step. See Frontend below.
-- `golang.org/x/oauth2` and `go-oidc` for Google; the official Go SDK for MCP; a QR library that supports both PNG and SVG.
+- The official Go SDK for MCP; a QR library that supports both PNG and SVG.
 - Linux amd64 and arm64 images.
 
 ### Frontend
@@ -268,7 +259,7 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 
 | Table | Key columns |
 | --- | --- |
-| users | id, email (unique), name, role (admin, user), password\_hash (nullable), google\_sub (unique, nullable), deactivated\_at, created\_at |
+| users | id, email (unique), name, role (admin, user), password\_hash (nullable), deactivated\_at, created\_at |
 | sessions | token\_hash, user\_id, expires\_at |
 | password\_tokens | token\_hash, user\_id, expires\_at, used\_at |
 | links | id, user\_id, slug (unique), destination, title, tags (text array), utm (jsonb), password\_hash, expires\_at, fallback\_url, disabled\_at, click\_count, created\_at, deleted\_at |
@@ -294,7 +285,6 @@ All scripts, styles and fonts are served by Penny itself. Nothing loads from a t
 - [ ] `/AbC` and `/abc` open the same link.
 - [ ] A destination with its own query and `#fragment` keeps both after UTM fields are added.
 - [ ] A forged `CF-Connecting-IP` from an untrusted address is ignored.
-- [ ] Google sign-in with an email the admin has not added creates no account.
 
 ## Milestones
 
@@ -307,11 +297,13 @@ Each milestone is one Spec Kit feature, deployable on its own.
 5. **005 Analytics**: click pipeline, countries from the CDN, charts, CSV (F). Until then, clicks are not recorded.
 6. **006 REST API** (G).
 7. **007 MCP server** (H).
-8. **008 Google sign-in** (I).
-9. **009 Release**: load test, security review, backup and restore test, README, `v1.0.0`.
+8. **008 Google sign-in**: skipped for v1, see Later. The number stays unused.
+9. **009 Release**: load test, security review, backup and restore test, no HTTPS proxy of its own any more, CI, README, `v1.0.0`. The release is the source code at that tag; there are no ready-made downloads or images.
 
 ## Later
 
+- Google sign-in, see the rules below.
+- Ready-made downloads of the MCP connector and a published server image.
 - Expire after a number of clicks, QR colours and logos.
 - Email invites and self-service password reset, two-factor login for admins.
 - Remote MCP with OAuth.
@@ -320,11 +312,19 @@ Each milestone is one Spec Kit feature, deployable on its own.
 - Malware checks such as Google Safe Browsing, needed if users are ever untrusted.
 - Analytics rollups, retention limits, Prometheus metrics, Redis.
 
+### Google sign-in
+
+Decided for v1, then postponed. These rules apply when it is built:
+
+- Uses the OAuth 2.0 authorization code flow with PKCE and OpenID Connect, with `golang.org/x/oauth2` and `go-oidc`. The button is hidden unless a client ID is configured.
+- It **never creates accounts**. It works only if the admin has already added a user with that email and Google reports it as verified. Otherwise the page says to ask the admin.
+- The first sign-in links the Google `sub` to the user (a new unique, nullable column `google_sub`), and later sign-ins match on `sub`. A user who has not set a password yet can use Google instead.
+- Deactivated users are refused.
+
 ## Open questions
 
 | Question | Decide before |
 | --- | --- |
-| Which headers does ArvanCloud send for the visitor’s IP and country? Not confirmed from its documentation; check with a test request through the CDN. | Using ArvanCloud in production |
 | What is the final domain? Printed QR codes depend on it permanently. | Printing any QR code |
 | Which instance time zone (`TIMEZONE`, default UTC)? | Setting the first link expiry |
 | What is the GitHub path? The name Penny is final. The Go module is called `penny` until the path is known, then renamed. | Publishing on GitHub |

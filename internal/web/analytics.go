@@ -74,7 +74,9 @@ func sendFile(c *gin.Context, about string, f analytics.File) {
 	// Slugs contain only a-z, 0-9, - and _, so the name needs no quoting.
 	name := about + "-clicks-" + f.First.Format(time.DateOnly) + "-to-" + f.Last.Format(time.DateOnly) + ".csv"
 	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
-	c.Data(http.StatusOK, "text/csv; charset=utf-8", f.Content)
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Status(http.StatusOK)
+	_, _ = f.WriteTo(c.Writer) // fails only if the visitor has left
 }
 
 // overviewFilter is the filter in the address, as it is applied.

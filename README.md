@@ -1,20 +1,45 @@
 # Penny
 
-A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
+A small link shortener that you host yourself. It is for one person or a small team that manages marketing links next to an
+existing website: short links on your own domain, which you can tag, print as QR codes and measure. It is one Go program and
+Postgres, run with Docker Compose.
 
-Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
-overview for admins who can stop any link, QR codes for print, links that expire, links with a password, click statistics, an API
-for your own programs, and a connector for AI assistants. See [docs/prd.md](docs/prd.md) for what is planned.
+With Penny you can:
+
+- create short links with random or chosen addresses, tags and UTM fields;
+- let a link expire, protect it with a password, or disable it;
+- download a QR code for print;
+- see clicks, visitors, devices, referring sites and, with a CDN that reports them, countries, and download the figures as CSV;
+- give others in your team an account of their own, with admins who see everyone's links;
+- create links from your own programs through an API, or from an AI assistant.
+
+On purpose, Penny leaves out:
+
+- public registration and guest links: an admin adds each person;
+- sending email: you pass on a set-password link yourself;
+- teams, and roles other than admin and user;
+- running more than one instance of the app;
+- other languages: the interface is in English only.
+
+Where to find the rest:
+
+- [docs/deployment.md](docs/deployment.md): put Penny on a public server, back it up, restore it and update it.
+- [CHANGELOG.md](CHANGELOG.md): what each version contains, and its known limits.
+- [SECURITY.md](SECURITY.md): how to report a weakness privately.
 
 ## First run
 
-You need Docker with Compose.
+You need Docker with Compose, and a copy of this repository. Run the commands in its folder.
 
 1. Create your settings file:
 
    ```sh
    cp .env.example .env
+   chmod 600 .env
    ```
+
+   The second line keeps other accounts on the computer from reading the file, which will hold the database password. On Windows
+   it changes nothing: in PowerShell, leave it out.
 
 2. In `.env`, set `POSTGRES_PASSWORD` to a long value of letters and digits. For a first try on your own computer, keep
    `BASE_URL` as it is.
@@ -25,6 +50,9 @@ You need Docker with Compose.
    docker compose up -d --wait
    ```
 
+   The first start builds Penny, which takes some minutes. If the build stops because `go.mod` needs a newer Go, your computer has
+   an older `golang` image: run `docker compose build --pull`, and then this command again.
+
 4. Find the setup token in the log:
 
    ```sh
@@ -32,13 +60,21 @@ You need Docker with Compose.
    ```
 
 5. Open the address you set as `BASE_URL`, enter the token and create your admin account.
+6. Create your first link on the Links page, and open its short address.
 
 The token changes each time Penny starts, and stops working once an admin exists.
 
-To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the supplied HTTPS proxy, a server that
-already has one (such as Dokploy), CDNs and visitors' countries.
+To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the reverse proxy that provides
+HTTPS, hosting panels, CDNs and visitors' countries.
 
-If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
+If port 8080 is taken, use another one, such as 8081, and set both of these in `.env`:
+
+```sh
+PUBLISH_ADDR=127.0.0.1:8081
+BASE_URL=http://localhost:8081
+```
+
+Keep `127.0.0.1:` in front of the port: a port alone opens Penny to every network.
 
 ## Everyday use
 
@@ -54,7 +90,8 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   in `.env` names (UTC if you set none), and the form shows which one.
 - **Share a link with a password**: visitors must enter it once a day in each browser. Letter case and spaces count. The password
   is never shown again: to change it, enter a new one, and everyone has to enter the new one. After 5 wrong tries in 10 minutes
-  from one place, Penny stops checking for up to 10 minutes.
+  from one place, Penny stops checking for up to 10 minutes. The same happens after 20 from one IPv6 /48 block, which often belongs
+  to one person. Short passwords can still be guessed, longer ones are safer.
 - **Campaigns**: give links the same tag to find them together, and fill in the UTM fields so that your website's analytics can tell
   where visitors came from.
 - **Everyone's links**: admins can choose "All links" or a person on the Links page. They can open any link and disable or enable
@@ -62,7 +99,8 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 - **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you, with their clicks,
   if you remove them.
 - **Add someone**: on the Users page, add the person and send them the link that Penny shows. They choose their own password with it.
-- **Forgotten password**: an admin creates a new link on the person's page.
+- **Forgotten password**: an admin creates a new link on the person's page. An open link stops working when that person's password
+  or email changes. When an admin is deactivated, removed or demoted, all open links stop working.
 - **No admin can log in**: run this on the server, and open the link that it prints.
 
   ```sh
@@ -93,8 +131,10 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 - **Deleted links** and their clicks disappear from all figures, also for past days. Disable a link to keep them.
 - **CSV**: "Download as CSV" gives one line for each link and day with clicks, for the range and filters on the page: day, short
   address, title, tags, owner, clicks and unique visitors. It is UTF-8 text, separated by commas; if your spreadsheet shows one
-  column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run. A
-  very large file must finish within 30 seconds; if it does not, choose a shorter range or one tag.
+  column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run, and
+  so does one of these signs after a `;`, a tab or a line break, where some spreadsheets start a new cell. A very large file must
+  finish within 30 seconds; if it does not, choose a shorter range or one tag.
+- **Many at once**: when many figures are read at the same time, Penny can ask you to try again in a moment. Links keep working.
 
 ## API
 
@@ -149,7 +189,7 @@ the server, built as one file for your computer. It needs no Docker or database 
 ### Build the connector
 
 You need Docker and a copy of this repository. Run the command for your system in the folder of the repository. It takes a few
-minutes and puts one file into `bin`.
+minutes and puts one file into `bin`. If it stops because `go.mod` needs a newer Go, run `docker pull golang:1.27` and try again.
 
 Windows, in PowerShell:
 
@@ -281,9 +321,27 @@ If the assistant starts but a request fails, it tells you the reason:
   be stopped behind its HTTPS proxy or CDN. Open the address in your browser to see.
 - **Too many requests**: wait as long as it says. The limit is that of the [API](#api), and counts for each key.
 
+## Versions
+
+A version number such as `1.2.3` follows semantic versioning. It is a promise about your short links, your settings, the API under
+`/api/v1` and the tools of the connector:
+
+- **A new second or third number**, such as 1.3.0 or 1.2.4, is a safe update: what works keeps working, and you have nothing to
+  change by hand.
+- **A new first number**, such as 2.0.0, means that the update needs manual work, or that something no longer works the same.
+
+[CHANGELOG.md](CHANGELOG.md) says what each version changes. [Updating](docs/deployment.md#updating) shows how to move to a newer
+version, with a backup first, and how to go back.
+
 ## Development
 
-You need Go 1.27 and Docker.
+You need Go 1.27.5 or newer, and Docker. An older `golang` image on your computer refuses to build Penny, so fetch the current ones
+first:
+
+```sh
+docker pull golang:1.27
+docker pull golang:1.27-alpine
+```
 
 ```sh
 docker compose -f compose.test.yaml up -d --wait
@@ -294,26 +352,67 @@ go test ./...
 After changing a file in `internal/db/queries` or `internal/db/migrations`, generate the database code again:
 
 ```sh
-docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 generate
+docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537 generate
 ```
+
+### Load test
+
+This command shows whether redirects are fast enough and whether clicks get lost:
+
+```sh
+sh loadtest/run.sh
+```
+
+It starts a Penny of its own with the size of a small server, one processor core and 1 GB of memory, and fills it with 10,000 links
+and 1 million clicks. Then it sends 100 visitors per second for 10 minutes, and stops and starts Penny under the same load. While
+Penny is away, visitors may get no answer, but never a wrong one, and at the end every link must work again. The test reports the
+times, the failures and the clicks, ends with `result PASSED` or `result FAILED`, and exits with an error if it missed a target.
+
+- **You need** Docker, a POSIX shell (Git Bash on Windows) and at least 2 processor cores. It takes about 12 minutes. Run nothing
+  else meanwhile, because other work makes the times worse.
+- **It keeps to itself**: its project is `penny-load`, with its own network, volumes and settings (`loadtest/test.env` in place
+  of `.env`), and no published port. When it ends, also by Ctrl+C or a failure, it removes its containers and volumes.
+- **A quick look**: `LOAD_SECONDS=60 sh loadtest/run.sh` measures for 60 seconds. Less than 600 does not count for a release.
+- **On another server**, run the same command there, in a copy of this repository. Never do that on a server in use: the test takes
+  a whole processor core.
 
 ### Before merging
 
-Nothing runs these checks for you. With the test database from above running, all of them must pass:
+With the test database from above running, all of these checks must pass. CI repeats them on every push and pull request, and
+once a week the checks for known weaknesses. Its commands are in [.github/workflows/checks.yml](.github/workflows/checks.yml):
+change them there and here together.
 
 ```sh
 # Lint
-docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0 golangci-lint run
+docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 golangci-lint run
 
 # Tests, with the race detector
 docker run --rm --network penny-test_default -v "$PWD:/src" -w /src \
   -e TEST_DATABASE_URL='postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable' golang:1.27 go test -race ./...
 
 # The generated database code is up to date
-docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
+docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537 diff
+
+# The backup script
+docker run --rm -v "$PWD:/src" -w /src alpine:3.25 sh scripts/backup_test.sh
 
 # No secrets in the files or the history
-docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact
+
+# No known weakness in the code's libraries
+docker run --rm -v "$PWD:/src" -w /src golang:1.27 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+# No known weakness in the images, as far as a correction exists. Accepted findings are in .grype.yaml.
+# The first run downloads Grype's database, which takes some minutes; the volume penny-grype keeps it.
+docker build --pull -t penny:check .
+docker pull postgres:18-alpine
+mkdir -p dist
+docker save -o dist/penny.tar penny:check
+docker save -o dist/postgres.tar postgres:18-alpine
+docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
+  docker-archive:dist/penny.tar --only-fixed --fail-on negligible -c .grype.yaml
+docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
+  docker-archive:dist/postgres.tar --only-fixed --fail-on negligible -c .grype.yaml
 
 # The image builds for both processor types
 docker build --platform linux/amd64 .

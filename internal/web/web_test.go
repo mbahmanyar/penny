@@ -122,13 +122,17 @@ func (s *site) doFrom(r *http.Request) *http.Response {
 	return w.Result()
 }
 
-func (s *site) get(path string, cookies ...*http.Cookie) *http.Response {
+func (s *site) getRequest(path string, cookies ...*http.Cookie) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, path, nil)
 	r.Host = s.baseURL.Host
 	for _, c := range cookies {
 		r.AddCookie(c)
 	}
-	return s.do(r)
+	return r
+}
+
+func (s *site) get(path string, cookies ...*http.Cookie) *http.Response {
+	return s.do(s.getRequest(path, cookies...))
 }
 
 func (s *site) postRequest(path string, values url.Values) *http.Request {

@@ -345,4 +345,4 @@ compare the recorded countries and the page.
 
 - Builds on 001 (visitor addresses behind a proxy, settings, shared style), 002 (links, redirects, list), 003 (link page,
   time zone, `?src=qr`, password page) and 004 (what an admin may do with someone else's link).
-- Which country header ArvanCloud sends is an open question in the PRD. Until it is confirmed, the operator names the header.
+- Which country header another CDN sends is an open question in the PRD. Until it is confirmed, the operator names the header.

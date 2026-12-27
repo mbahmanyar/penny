@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -82,12 +84,17 @@ type problemAnswer struct {
 	Fields  users.FieldErrors `json:"fields,omitzero"`
 }
 
-// apiError ends the request. Every error of the API is written here. The fields
-// belong to codeInvalidFields alone.
+// apiError ends the request, with the status of the code. The fields belong to
+// codeInvalidFields alone.
 func (s *Server) apiError(c *gin.Context, code string, fields users.FieldErrors) {
+	s.apiErrorAs(c, apiErrors[code].status, code, fields)
+}
+
+// apiErrorAs is apiError with another status: codeInternal can also be a 503.
+// Every error of the API is written here.
+func (s *Server) apiErrorAs(c *gin.Context, status int, code string, fields users.FieldErrors) {
 	c.Abort()
-	known := apiErrors[code]
-	s.sendJSON(c, known.status, errorAnswer{problemAnswer{Code: code, Message: known.message, Fields: fields}})
+	s.sendJSON(c, status, errorAnswer{problemAnswer{Code: code, Message: apiErrors[code].message, Fields: fields}})
 }
 
 // sendJSON writes an answer of the API. It is built first, so that an error never
@@ -118,7 +125,29 @@ func (s *Server) apiRefused(c *gin.Context, err error) {
 	}
 }
 
-const apiKeyKey = "api_key"
+const (
+	apiKeyKey   = "api_key"
+	sentBodyKey = "sent_body"
+)
+
+// receiveBody waits for the body before requireKey looks at the key, so that a key
+// that was stopped in the meantime changes nothing. What is wrong with the body is
+// for readBody to say, after the key was accepted.
+func (s *Server) receiveBody(c *gin.Context) {
+	if c.Request.Method != http.MethodPost && c.Request.Method != http.MethodPatch {
+		return // the others ignore a body
+	}
+	text, err := io.ReadAll(c.Request.Body) // at most maxBody
+	c.Set(sentBodyKey, sentBody{text, err})
+	if err != nil {
+		// The server has cancelled the request, but the answer still depends on
+		// the key and the link.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), lookupWait)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	}
+}
 
 // requireKey finds the person that a key acts for, freshly for every request. It
 // takes a key from the Authorization header only, and never a session. All keys

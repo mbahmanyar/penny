@@ -3,6 +3,7 @@ package links
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
@@ -142,6 +143,39 @@ func TestWrongPasswordLimit(t *testing.T) {
 	clock = clock.Add(10 * time.Minute)
 	if _, _, err := s.Unlock(t.Context(), "sale", "open sesame", visitorHere); err != nil {
 		t.Errorf("after 10 minutes: %v", err)
+	}
+}
+
+func TestWrongPasswordLimitPerWideIPv6Block(t *testing.T) {
+	s, _, ali, _ := start(t)
+	atFixedTime(s)
+	create(t, s, ali, Input{Slug: "sale", Password: "open sesame"})
+	create(t, s, ali, Input{Slug: "other", Password: "open sesame"})
+	inBlock := func(n int) netip.Addr { return netip.MustParseAddr(fmt.Sprintf("2001:db8:1:%x::1", n)) }
+	// 4 tries from each of 5 blocks, so that none reaches its own limit. A right
+	// password in between clears nothing.
+	for i := range unlockWideLimit {
+		if i == unlockWideLimit-1 {
+			if _, _, err := s.Unlock(t.Context(), "sale", "open sesame", inBlock(0)); err != nil {
+				t.Fatalf("right password: %v", err)
+			}
+		}
+		if _, _, err := s.Unlock(t.Context(), "sale", "wrong", inBlock(i/4)); !errors.Is(err, ErrWrongPassword) {
+			t.Fatalf("try %d: %v", i+1, err)
+		}
+	}
+	var limit attempts.TooManyAttempts
+	if _, _, err := s.Unlock(t.Context(), "sale", "open sesame", inBlock(99)); !errors.As(err, &limit) || limit.RetryAfter != 10*time.Minute {
+		t.Errorf("try 21 from the same /48: %v", err)
+	}
+	if _, _, err := s.Unlock(t.Context(), "sale", "open sesame", netip.MustParseAddr("2001:db8:2::1")); err != nil {
+		t.Errorf("another /48: %v", err)
+	}
+	if _, _, err := s.Unlock(t.Context(), "sale", "open sesame", visitorHere); err != nil {
+		t.Errorf("an IPv4 address: %v", err)
+	}
+	if _, _, err := s.Unlock(t.Context(), "other", "open sesame", inBlock(99)); err != nil {
+		t.Errorf("another link: %v", err)
 	}
 }
 

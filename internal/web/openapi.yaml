@@ -340,6 +340,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Busy"
 
   /api/v1/links/{id}/qr:
     parameters:
@@ -430,6 +432,8 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Busy"
 
   /api/openapi.yaml:
     get:
@@ -1060,6 +1064,16 @@ components:
               message: "Too many requests with this key. Retry-After says how many seconds to wait."
     Internal:
       description: Something went wrong inside Penny.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: internal
+              message: "Something went wrong. Please try again in a moment."
+    Busy:
+      description: Too many figures are being read at the moment. Try again a little later.
       content:
         application/json:
           schema:

@@ -1,0 +1,42 @@
+# Weaknesses in the images that Grype reports and that are accepted, for the check in README.md under
+# "Before merging". Each accepted finding stands here with its reason as a comment.
+#
+# Each one has a corrected package, but no newer image has it yet, and it cannot be reached in Penny's setup.
+# Remove an entry as soon as the images have the corrected version. To see that, take the entry out and run
+# the check: if it still passes, the entry is no longer needed.
+#
+# An entry holds only for its own package, so the same number in another package still fails the check.
+# "upstream-name: busybox" covers the packages built from BusyBox: busybox, busybox-binsh and ssl_client.
+ignore:
+  # High. BusyBox wget, when it resumes an FTP download from a hostile server.
+  # Penny's health check in compose.yaml calls only its own fixed http address inside the container, and
+  # resumes nothing. The Postgres container never calls wget.
+  - vulnerability: CVE-2026-124747
+    package:
+      upstream-name: busybox
+
+  # Medium. BusyBox wget, control characters in an address.
+  # The only address is the fixed one of Penny's health check.
+  - vulnerability: CVE-2025-60876
+    package:
+      upstream-name: busybox
+
+  # High. Heap overflow in the BusyBox shell, with a crafted script.
+  # Penny's image runs no shell: its program and its health check start directly. In the Postgres image, the
+  # entrypoint runs in bash, and the BusyBox shell gets only fixed commands, such as the health check in
+  # compose.yaml.
+  - vulnerability: CVE-2026-38755
+    package:
+      upstream-name: busybox
+
+  # High. BusyBox awk, with a crafted awk script.
+  # Nobody can supply one. Penny's image runs no awk, and the Postgres entrypoint runs only its own.
+  - vulnerability: CVE-2026-38753
+    package:
+      upstream-name: busybox
+
+  # Critical. Kerberos: an authenticated attacker makes the server program kadmind free an invalid pointer.
+  # The Postgres image holds only the libraries and no kadmind, and Penny logs in with a password.
+  - vulnerability: CVE-2026-155441
+    package:
+      name: krb5-libs

@@ -133,12 +133,39 @@ func NormalizeHost(scheme, host string) string {
 	return strings.TrimSuffix(host, ":80")
 }
 
+// validDatabaseURL also refuses an address that names no user or host, that has
+// an "@" after the one that ends the user and password, or whose database name
+// holds an "@". The driver reads an address with a "/" or "@" in its password
+// like that, and then takes a part of the password for something that connection
+// errors quote, such as the host or the database's name. Elsewhere in an address,
+// an "@" is written as %40.
 func validDatabaseURL(v string) bool {
-	if !strings.HasPrefix(v, "postgres://") && !strings.HasPrefix(v, "postgresql://") {
+	rest, ok := strings.CutPrefix(v, "postgres://")
+	if !ok {
+		rest, ok = strings.CutPrefix(v, "postgresql://")
+	}
+	if !ok {
 		return false
 	}
-	_, err := pgxpool.ParseConfig(v)
-	return err == nil
+	parsed, err := pgxpool.ParseConfig(v)
+	if err != nil || strings.Contains(parsed.ConnConfig.Database, "@") {
+		return false
+	}
+	// The driver fills in a missing user and host, so its result cannot tell. Like
+	// the driver, take what comes before an "@" for the user only if no "/" does.
+	var user string
+	if i := strings.IndexAny(rest, "@/"); i >= 0 && rest[i] == '@' {
+		user, _, _ = strings.Cut(rest[:i], ":")
+		rest = rest[i+1:]
+	}
+	if strings.Contains(rest, "@") {
+		return false
+	}
+	server, query, _ := strings.Cut(rest, "?")
+	server, _, _ = strings.Cut(server, "/") // host and port
+	params, _ := url.ParseQuery(query)
+	hasHost := server != "" && !strings.HasPrefix(server, ":")
+	return (user != "" || params.Get("user") != "") && (hasHost || params.Get("host") != "")
 }
 
 func validPort(v string) bool {

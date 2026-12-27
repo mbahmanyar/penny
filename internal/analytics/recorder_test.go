@@ -603,7 +603,8 @@ func TestStopGivesUp(t *testing.T) {
 			r.record(want, visit(1))
 			start := time.Now()
 			r.stop(300 * time.Millisecond)
-			if took := time.Since(start); took > 2*time.Second {
+			// Without giving up, it would take at least as long as one write may.
+			if took := time.Since(start); took >= writeTimeout {
 				t.Errorf("stopping took %s", took)
 			}
 			lines := r.lines(lostMessage)

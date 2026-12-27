@@ -43,9 +43,12 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (i
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
-DELETE FROM sessions WHERE expires_at <= $1
+DELETE FROM sessions WHERE token_hash IN (
+    SELECT s.token_hash FROM sessions s WHERE s.expires_at <= $1 FOR UPDATE SKIP LOCKED
+)
 `
 
+// Skips what another transaction has locked, so that it never waits.
 func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) error {
 	_, err := q.db.Exec(ctx, deleteExpiredSessions, now)
 	return err

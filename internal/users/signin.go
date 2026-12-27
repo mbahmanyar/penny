@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"time"
 
 	"penny/internal/db/sqlc"
 )
@@ -11,6 +12,9 @@ import (
 // ErrWrongCredentials is the only answer to a failed sign-in, so that it does not
 // reveal whether the account exists.
 var ErrWrongCredentials = errors.New("wrong email or password")
+
+// auditWait is how long an answer waits for its entry in the audit log.
+const auditWait = 3 * time.Second
 
 // SignIn checks an email and password, and returns a session token.
 func (s *Service) SignIn(ctx context.Context, email, password string, from netip.Addr) (string, error) {
@@ -33,13 +37,17 @@ func (s *Service) SignIn(ctx context.Context, email, password string, from netip
 // checkPassword runs then for the active account with this email if the password
 // is right. Every failure takes equally long and counts towards the limits.
 func (s *Service) checkPassword(ctx context.Context, email, password string, from netip.Addr, then func(User) error) error {
+	possible := emailProblem(email) == "" // anything else cannot be an account
+	if !possible {
+		email = notAnEmail
+	}
 	rules := signInRules(email, from)
 	try, err := s.limiter.Reserve(rules...)
 	if err != nil {
 		return err
 	}
 	var u User
-	if emailProblem(email) == "" { // anything else cannot be an account
+	if possible {
 		if u, err = found(s.queries.GetUserByEmail(ctx, email)); err != nil && !errors.Is(err, ErrNotFound) {
 			try.Cancelled()
 			return err
@@ -64,7 +72,8 @@ func (s *Service) checkPassword(ctx context.Context, email, password string, fro
 	}
 
 	// The visitor may have left, but the entry still belongs in the log.
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditWait)
+	defer cancel()
 	for range try.Failed() {
 		entry := sqlc.WriteAuditParams{Event: eventLoginLimitReached, Source: sourceWeb}
 		if u.ID != 0 {

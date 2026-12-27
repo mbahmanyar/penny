@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -91,19 +90,27 @@ type sentFields struct {
 	problems users.FieldErrors
 }
 
-// readBody reads the body, or ends the request if it is not one JSON object.
+// sentBody is the body of a request as receiveBody read it, and why it ended
+// early, if it did.
+type sentBody struct {
+	text []byte
+	err  error
+}
+
+// readBody reads the fields in the body, or ends the request if it is not one JSON object.
 // Problems with the fields are added to those given. The errors of reading are
 // not logged: they can quote the body or the visitor's address.
 func (s *Server) readBody(c *gin.Context, problems users.FieldErrors) (sentFields, bool) {
-	text, err := io.ReadAll(c.Request.Body)
+	value, _ := c.Get(sentBodyKey)
+	sent, _ := value.(sentBody)
 	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
+	if errors.As(sent.err, &tooLarge) {
 		s.apiError(c, codeTooLarge, nil)
 		return sentFields{}, false
 	}
 	var parts map[string]jsontext.Value
 	// This also refuses repeated names, invalid characters and text at the end.
-	if err != nil || json.Unmarshal(text, &parts) != nil || parts == nil {
+	if sent.err != nil || json.Unmarshal(sent.text, &parts) != nil || parts == nil {
 		s.apiError(c, codeInvalidRequest, nil)
 		return sentFields{}, false
 	}

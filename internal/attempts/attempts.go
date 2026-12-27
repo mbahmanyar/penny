@@ -18,7 +18,8 @@ func (e TooManyAttempts) Error() string {
 }
 
 // Rule is one key that an attempt or a request counts towards, and how many of
-// them it may have within the window: failed attempts, or all requests.
+// them, at least 1, it may have within the window: failed attempts, or all
+// requests.
 type Rule struct {
 	Key   string
 	Limit int
@@ -54,18 +55,20 @@ type Attempt struct {
 }
 
 // Reserve counts an attempt before the password is checked. Without that, many
-// guesses sent at once would all pass before the first one is counted.
+// guesses sent at once would all pass before the first one is counted. A refused
+// attempt stores nothing.
 func (l *Limiter) Reserve(rules ...Rule) (*Attempt, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	l.sweep(now)
 
-	a := &Attempt{limiter: l}
 	var wait time.Duration
 	for _, r := range rules {
-		e := l.entry(r.Key, r.Limit)
-		a.keys, a.entries = append(a.keys, r.Key), append(a.entries, e)
+		e := l.entries[r.Key]
+		if e == nil {
+			continue
+		}
 		e.prune(now, l.window)
 		if len(e.failures)+e.pending >= e.limit {
 			retry := time.Minute // only unfinished attempts are in the way
@@ -78,15 +81,18 @@ func (l *Limiter) Reserve(rules ...Rule) (*Attempt, error) {
 	if wait > 0 {
 		return nil, TooManyAttempts{RetryAfter: wait}
 	}
-	for _, e := range a.entries {
+	a := &Attempt{limiter: l}
+	for _, r := range rules {
+		e := l.entry(r.Key, r.Limit)
 		e.pending++
+		a.keys, a.entries = append(a.keys, r.Key), append(a.entries, e)
 	}
 	return a, nil
 }
 
-// Take counts a request at once, unless the rule's limit, which is at least 1,
-// is reached within the window. A refused request is not counted. Use a key
-// either with Take or with Reserve, not both.
+// Take counts a request at once, unless the rule's limit is reached within the
+// window. A refused request is not counted. Use a key either with Take or with
+// Reserve, not both.
 func (l *Limiter) Take(r Rule) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -136,6 +142,7 @@ func (a *Attempt) Succeeded(forget ...string) {
 			}
 		}
 	}
+	a.forgetUnused()
 }
 
 // Cancelled gives the attempt back, because no password was checked.
@@ -144,6 +151,16 @@ func (a *Attempt) Cancelled() {
 	defer a.limiter.mu.Unlock()
 	for _, e := range a.entries {
 		e.pending--
+	}
+	a.forgetUnused()
+}
+
+// forgetUnused drops the entries that are empty after an attempt that did not
+// count, so that they do not pile up until the next sweep.
+func (a *Attempt) forgetUnused() {
+	now := a.limiter.now()
+	for i, e := range a.entries {
+		a.limiter.forgetIfUnused(a.keys[i], e, now)
 	}
 }
 
@@ -163,10 +180,16 @@ func (l *Limiter) sweep(now time.Time) {
 	}
 	l.swept = now
 	for key, e := range l.entries {
-		e.prune(now, l.window)
-		if len(e.failures) == 0 && e.pending == 0 && now.Sub(e.reported) >= l.window {
-			delete(l.entries, key)
-		}
+		l.forgetIfUnused(key, e, now)
+	}
+}
+
+// forgetIfUnused keeps the entry of an unfinished attempt, which would otherwise
+// not be counted.
+func (l *Limiter) forgetIfUnused(key string, e *entry, now time.Time) {
+	e.prune(now, l.window)
+	if len(e.failures) == 0 && e.pending == 0 && now.Sub(e.reported) >= l.window {
+		delete(l.entries, key)
 	}
 }
 
@@ -184,4 +207,15 @@ func AddressBlock(a netip.Addr) string {
 		return netip.PrefixFrom(a, 64).Masked().String()
 	}
 	return a.String()
+}
+
+// WideBlock is the IPv6 /48 around an address, which one person often controls
+// as a whole. Limits count it in addition to AddressBlock, and its text is never
+// the same as one from there. IPv4 addresses have none.
+func WideBlock(a netip.Addr) (string, bool) {
+	a = a.Unmap().WithZone("")
+	if !a.Is6() {
+		return "", false
+	}
+	return netip.PrefixFrom(a, 48).Masked().String(), true
 }

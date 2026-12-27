@@ -23,13 +23,12 @@ var headerName = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 
 func loadProxy(getenv func(string) string, problem func(name, text string)) Proxy {
 	var p Proxy
-	provider := getenv("PROXY_PROVIDER")
-	switch provider {
-	case "", "none", "arvancloud":
+	switch getenv("PROXY_PROVIDER") {
+	case "", "none":
 	case "cloudflare":
 		p.Header, p.CountryHeader = "CF-Connecting-IP", "CF-IPCountry"
 	default:
-		problem("PROXY_PROVIDER", "must be none, cloudflare or arvancloud")
+		problem("PROXY_PROVIDER", "must be none or cloudflare")
 	}
 
 	if v := getenv("CLIENT_IP_HEADER"); v != "" {
@@ -37,8 +36,6 @@ func loadProxy(getenv func(string) string, problem func(name, text string)) Prox
 			problem("CLIENT_IP_HEADER", "must be the name of a header, for example X-Forwarded-For")
 		}
 		p.Header = v
-	} else if provider == "arvancloud" {
-		problem("CLIENT_IP_HEADER", "is required with arvancloud, because its header is not confirmed yet")
 	}
 
 	list := getenv("TRUSTED_PROXIES")
@@ -61,7 +58,7 @@ func loadProxy(getenv func(string) string, problem func(name, text string)) Prox
 	switch {
 	case p.Header != "" && strings.Trim(list, ", ") == "":
 		problem("TRUSTED_PROXIES", "is required with a proxy, or anyone could fake their address")
-	case p.Header == "" && provider != "arvancloud" && len(p.Trusted) > 0:
+	case p.Header == "" && len(p.Trusted) > 0:
 		problem("TRUSTED_PROXIES", "has no effect without PROXY_PROVIDER or CLIENT_IP_HEADER; set one of them or remove it")
 	}
 
@@ -69,7 +66,7 @@ func loadProxy(getenv func(string) string, problem func(name, text string)) Prox
 		if !headerName.MatchString(v) {
 			problem("COUNTRY_HEADER", "must be the name of a header, for example X-Country-Code")
 		}
-		if p.Header == "" && provider != "arvancloud" {
+		if p.Header == "" {
 			problem("COUNTRY_HEADER", "has no effect without PROXY_PROVIDER or CLIENT_IP_HEADER; set one of them or remove it")
 		}
 		p.CountryHeader = v

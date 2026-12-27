@@ -136,7 +136,7 @@ Each step ends with passing tests.
 ## Risks
 
 - **Nothing runs the checks automatically.** They are commands in `README.md`, so a merge can go wrong if someone forgets them.
-- **ArvanCloud's header is unconfirmed.** Penny refuses that preset without `CLIENT_IP_HEADER` (FR-038).
+- **Other CDNs' headers are unconfirmed.** Penny refuses such a CDN without `CLIENT_IP_HEADER` (FR-038).
 - **Wrong proxy settings weaken the sign-in limits.** If Penny cannot see real addresses, all visitors share one limit. Penny
   warns in the log, and `docs/deployment.md` shows how to check.
 - **A failed migration needs a person.** Penny stops and names the version. Migrations are wrapped in transactions, so

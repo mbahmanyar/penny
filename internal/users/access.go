@@ -36,10 +36,10 @@ func (s *Service) Deactivate(ctx context.Context, actor User, id int64) error {
 		if err := q.SetDeactivated(ctx, sqlc.SetDeactivatedParams{ID: id, DeactivatedAt: &now}); err != nil {
 			return err
 		}
-		if err := q.DeleteUserSessions(ctx, id); err != nil {
+		if err := cancelLinks(ctx, q, u); err != nil {
 			return err
 		}
-		if err := q.DeletePasswordTokens(ctx, id); err != nil {
+		if err := q.DeleteUserSessions(ctx, id); err != nil {
 			return err
 		}
 		return audit(ctx, q, actor, eventUserDeactivated, target(u))
@@ -83,6 +83,9 @@ func (s *Service) RemoveUser(ctx context.Context, actor User, id int64) error {
 			return err
 		}
 		if err := q.MoveLinks(ctx, sqlc.MoveLinksParams{FromID: id, ToID: actor.ID}); err != nil {
+			return err
+		}
+		if err := cancelLinks(ctx, q, u); err != nil {
 			return err
 		}
 		if err := q.DeleteUser(ctx, id); err != nil {

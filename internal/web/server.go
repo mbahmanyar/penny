@@ -63,6 +63,7 @@ type Server struct {
 	proxy       config.Proxy
 	apiLimit    int
 	apiRequests *attempts.Limiter // counts per API key
+	signInWait  time.Duration     // tests make it shorter
 	warnOnce    sync.Once
 }
 
@@ -74,6 +75,7 @@ func New(o Options) (*Server, error) {
 		root: o.RootRedirect, zone: o.TimeZone, ping: o.Ping, log: o.Log, proxy: o.Proxy,
 		crossOrigin: http.NewCrossOriginProtection(),
 		apiLimit:    cmp.Or(o.APIRateLimit, 120), apiRequests: attempts.New(time.Minute, time.Now),
+		signInWait: signInWait,
 	}
 	if s.zone == nil {
 		s.zone = time.UTC
@@ -173,7 +175,7 @@ func (s *Server) routes() {
 	// Every other route of the API belongs to this group, which asks for a key.
 	// One that changes something also needs requireWrite. All of them must be in
 	// openapi.yaml.
-	api := e.Group("/api/v1", s.requireKey)
+	api := e.Group("/api/v1", s.receiveBody, s.requireKey)
 	api.POST("/links", s.requireWrite, s.apiCreateLink)
 	api.GET("/links", s.apiListLinks)
 	api.GET("/links/:id", s.apiGetLink)

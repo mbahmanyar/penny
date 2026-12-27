@@ -176,15 +176,116 @@ func TestAddressBlock(t *testing.T) {
 	}
 }
 
+func TestWideBlock(t *testing.T) {
+	for in, want := range map[string]string{
+		"203.0.113.1":                         "",
+		"::ffff:203.0.113.1":                  "",
+		"2001:db8:1:2::1":                     "2001:db8:1::/48",
+		"2001:db8:1:ffff:ffff:ffff:ffff:ffff": "2001:db8:1::/48",
+		"2001:db8:1::1":                       "2001:db8:1::/48",
+		"2001:db8:2::1":                       "2001:db8:2::/48",
+		"fe80::1%eth0":                        "fe80::/48",
+	} {
+		a := netip.MustParseAddr(in)
+		got, ok := WideBlock(a)
+		if got != want || ok != (want != "") {
+			t.Errorf("%s: got %q, %v, want %q", in, got, ok, want)
+		}
+		if got == AddressBlock(a) {
+			t.Errorf("%s: both blocks have the key %s", in, got)
+		}
+	}
+}
+
 func TestSweepForgetsOldEntries(t *testing.T) {
 	l, c := newTestLimiter()
 	for i := range 10 {
 		fail(t, l, one(fmt.Sprint(i)))
 	}
 	c.advance(2 * window)
-	refused(l, one("x"), one("y"))
+	fail(t, l, one("x"), one("y"))
 	if n := len(l.entries); n != 2 {
 		t.Errorf("%d entries are kept, want the 2 just used", n)
+	}
+}
+
+func TestRefusedAttemptsStoreNothing(t *testing.T) {
+	l, _ := newTestLimiter()
+	wide := Rule{Key: "wide", Limit: 3}
+	for range 3 {
+		fail(t, l, one("a"), wide)
+	}
+	for i := range 100 {
+		if !refused(l, one(fmt.Sprint("new", i)), wide, one(fmt.Sprint("other", i))) {
+			t.Fatal("the wider rule did not apply")
+		}
+	}
+	if n := len(l.entries); n != 2 {
+		t.Errorf("%d entries are kept, want the 2 of the counted attempts", n)
+	}
+}
+
+func TestAttemptsThatDoNotCountLeaveNothing(t *testing.T) {
+	l, _ := newTestLimiter()
+	for name, end := range map[string]func(*Attempt){
+		"cancelled":         func(a *Attempt) { a.Cancelled() },
+		"succeeded":         func(a *Attempt) { a.Succeeded() },
+		"succeeded, forgot": func(a *Attempt) { a.Succeeded("a") },
+	} {
+		a, err := l.Reserve(one("a"), one("b"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		end(a)
+		if n := len(l.entries); n != 0 {
+			t.Errorf("%s: %d entries are kept", name, n)
+		}
+	}
+}
+
+func TestUnfinishedAttemptsAreNeverForgotten(t *testing.T) {
+	l, c := newTestLimiter()
+	var unfinished []*Attempt
+	for range 5 {
+		a, err := l.Reserve(one("a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		unfinished = append(unfinished, a)
+	}
+	// Neither a sweep nor the end of another attempt may drop the four others.
+	c.advance(2 * window)
+	fail(t, l, one("b"))
+	unfinished[0].Cancelled()
+	if refused(l, one("a")) {
+		t.Error("the cancelled attempt still counts")
+	}
+	for _, a := range unfinished[1:] {
+		a.Failed()
+	}
+	fail(t, l, one("a"))
+	if !refused(l, one("a")) {
+		t.Error("attempts that took long were not counted")
+	}
+}
+
+func TestReportedLimitIsRememberedAfterASuccess(t *testing.T) {
+	l, c := newTestLimiter()
+	fail(t, l, one("a"))
+	c.advance(time.Minute)
+	for range 4 {
+		fail(t, l, one("a"))
+	}
+	c.advance(window - time.Minute) // room for one attempt
+	a, err := l.Reserve(one("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Succeeded("a")
+	for range 5 {
+		if fail(t, l, one("a")) != 0 {
+			t.Error("the same limit was reported twice within one window")
+		}
 	}
 }
 
