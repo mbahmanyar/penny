@@ -8,9 +8,9 @@ import (
 	"penny/internal/db/sqlc"
 )
 
-// ChangePassword replaces the user's own password and ends their sessions, except
-// the one in use. Wrong attempts count like failed sign-ins, so that a stolen
-// session cannot be used to guess the password.
+// ChangePassword replaces the user's own password, cancels their set-password
+// links and ends their sessions, except the one in use. Wrong attempts count like
+// failed sign-ins, so that a stolen session cannot be used to guess the password.
 func (s *Service) ChangePassword(ctx context.Context, actor User, session, current, password string, from netip.Addr) error {
 	if problem := passwordProblem(password); problem != "" {
 		return FieldErrors{"password": problem}
@@ -29,6 +29,9 @@ func (s *Service) ChangePassword(ctx context.Context, actor User, session, curre
 				return ErrNotFound
 			}
 			if _, err := q.SetPassword(ctx, sqlc.SetPasswordParams{ID: u.ID, PasswordHash: hash}); err != nil {
+				return err
+			}
+			if err := q.DeletePasswordTokens(ctx, u.ID); err != nil {
 				return err
 			}
 			if err := q.DeleteOtherSessions(ctx, sqlc.DeleteOtherSessionsParams{UserID: u.ID, Keep: hashToken(session)}); err != nil {

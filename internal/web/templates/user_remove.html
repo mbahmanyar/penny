@@ -10,6 +10,9 @@
   {{- if .Data.Keys}}
   <p>{{if eq .Data.Keys 1}}1 active API key stops{{else}}{{.Data.Keys}} active API keys stop{{end}} working.</p>
   {{- end}}
+  {{- if .Data.Account.IsAdmin}}
+  <p>This person is an admin, so everybody's open set-password links stop working too. Create new ones afterwards.</p>
+  {{- end}}
   <p class="muted">To suspend access for a while, deactivate the account instead.</p>
   <div class="actions">
     <form method="post" action="/app/users/{{.Data.Account.ID}}/remove"><button class="button danger" type="submit">Remove user</button></form>

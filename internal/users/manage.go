@@ -105,7 +105,16 @@ func (s *Service) EditUser(ctx context.Context, actor User, id int64, in UserInp
 		if err != nil {
 			return emailTaken(err)
 		}
+		if before.IsAdmin() && !after.IsAdmin() {
+			if err := cancelLinks(ctx, q, before); err != nil {
+				return err
+			}
+		}
 		if after.Email != before.Email {
+			// Whoever got the link at the old address may be someone else.
+			if err := q.DeletePasswordTokens(ctx, id); err != nil {
+				return err
+			}
 			if err := audit(ctx, q, actor, eventEmailChanged, target(before)+" to "+after.Email); err != nil {
 				return err
 			}
