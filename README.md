@@ -35,8 +35,8 @@ You need Docker with Compose.
 
 The token changes each time Penny starts, and stops working once an admin exists.
 
-To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the supplied HTTPS proxy, a server that
-already has one (such as Dokploy), CDNs and visitors' countries.
+To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the reverse proxy that provides
+HTTPS, hosting panels, CDNs and visitors' countries.
 
 If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 
