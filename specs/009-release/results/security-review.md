@@ -72,11 +72,12 @@ The maintainer accepted these on 2026-12-27. Each is rated low.
 - **Libraries**: none.
 - **Images**: 5 published weaknesses, for which the images of Alpine and Postgres are not renewed yet. None can be reached in Penny's setup.
   The reasons are in `.grype.yaml`, and the check fails for anything else.
+  It lists only weaknesses for which a correction exists. Others cannot be corrected here and are not counted.
 
 ## The history of the repository
 
 The complete history was searched for credentials, email addresses, domains and IP addresses. There are no credentials, and no address of a
-real server. The maintainer decided about two personal details: a name was removed from the current files, and the address on the commits stays.
+real server. The maintainer decided about two personal details: a name was removed from the byline of the PRD, and the address on the commits stays.
 The history was not rewritten.
 
 ## Not checked

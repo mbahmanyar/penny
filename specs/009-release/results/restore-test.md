@@ -80,3 +80,9 @@ reached.
 | After going back | Links and the login work. A link created after the update is gone, as the guide says |
 
 The backup before going back ran in Ubuntu 24.04 under WSL 2. In Git Bash on Windows the script stops with an error, and the guide now says so.
+
+## Repeated on the final state
+
+After `compose.yaml` and the guide had changed, the loss and the restore were repeated on 2026-12-27 at commit `702a016`, by the same steps: 14 seconds
+with a filled build cache, and all 8 tables with the same counts and contents (1 user, 2 links, 43 clicks, 1 API key, 1 session, 8 entries of the
+audit log). A link, the session from before the loss and the old API key worked.

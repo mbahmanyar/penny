@@ -1,6 +1,6 @@
 # Releasing a version
 
-These steps are for the maintainer. A merge into `main` deploys, so nobody else does it, and no tool does it by itself.
+These steps are for the maintainer. Pushing a merge into `main` deploys, so nobody else does it, and no tool does it by itself.
 
 The examples are for `v1.0.0`. Put your version in its place. The [README](../README.md#versions) says which number is next. Never move or
 reuse a tag that was pushed: a mistake gets a new version.
@@ -8,7 +8,7 @@ reuse a tag that was pushed: a mistake gets a new version.
 ## Before
 
 1. **Prepare your own server** if the version needs it. For 1.0.0, do everything under
-   [Before updating to 1.0.0](deployment.md#before-updating-to-100) while the older version is still running. The merge in step 7 deploys, and
+   [Before updating to 1.0.0](deployment.md#before-updating-to-100) while the older version is still running. The push in step 9 deploys, and
    with settings that it does not know, the new version refuses to start.
 2. **Back up your own server** as in steps 3 and 5 of [Updating](deployment.md#updating): give the backup a name of its own, and note the commit
    that is running.
@@ -47,6 +47,9 @@ reuse a tag that was pushed: a mistake gets a new version.
    ```sh
    git push origin main v1.0.0
    ```
+
+   The weekly check for new weaknesses runs only from `main`. See under "Actions" from time to time that it still does: GitHub can switch it
+   off after about 60 days without activity.
 
 10. **Look at your server**: open a short link, log in, and [look for warnings](deployment.md#check-that-it-works). If something is wrong, follow
     [Going back](deployment.md#going-back).
