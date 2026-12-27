@@ -1,5 +1,7 @@
 # Penny
 
+![Penny: short links on your own domain. The Go gopher holds a large copper coin on a chain.](docs/images/banner.png)
+
 A small link shortener that you host yourself. It is for one person or a small team that manages marketing links next to an
 existing website: short links on your own domain, which you can tag, print as QR codes and measure. It is one Go program and
 Postgres, run with Docker Compose.
@@ -422,3 +424,8 @@ docker build --platform linux/arm64 .
 ## Licence
 
 [MIT](LICENSE)
+
+## Credits
+
+The Go gopher in the banner was designed by [Renee French](https://reneefrench.blogspot.com/) and is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The banner shows a changed version of it, made with an AI image generator.
