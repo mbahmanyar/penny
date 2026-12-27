@@ -1,5 +1,12 @@
 name: penny
 
+# Docker keeps every log line of a container until it is removed, so each one gets a limit.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   app:
     build: .
@@ -31,10 +38,13 @@ services:
       start_period: 40s
       start_interval: 1s
     stop_grace_period: 20s
+    logging: *logging
 
   postgres:
     image: postgres:18-alpine
     restart: unless-stopped
+    # Terse, so that an error does not log the values of a row, such as an email address that is already used.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: penny
       POSTGRES_DB: penny
@@ -53,6 +63,7 @@ services:
       start_period: 30s
       start_interval: 1s
     stop_grace_period: 20s
+    logging: *logging
 
 networks:
   penny:

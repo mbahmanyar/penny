@@ -281,7 +281,10 @@ the maintainer decides.
 - **FR-034**: Every push and every pull request MUST automatically run the checks under "Before merging" in the README, with the same commands and
   versions. The load test is not one of them, because shared computers give no reliable times.
 - **FR-035**: CI MUST only read the repository. It MUST hold no secrets, and MUST NOT deploy, tag, publish or change anything, also for a pull
-  request from a stranger. Any part of it made by others MUST be fixed to an exact state that cannot be changed afterwards.
+  request from a stranger. Any part of it made by others MUST be fixed to an exact state that cannot be changed afterwards. The only
+  exceptions are the system of CI's runner and the lists of known weaknesses, which cannot sensibly be fixed, and the images of Go,
+  Alpine and Postgres, which Penny is built and shipped with, and the build frontend that the `Dockerfile` names
+  (`# syntax=docker/dockerfile:1`): these keep a version tag, so that they get security updates by themselves.
 - **FR-036**: The checks for known weaknesses MUST also run once a week without a push, because new ones become known while nothing changes.
 
 ### Key Entities

@@ -14,7 +14,11 @@ You need Docker with Compose.
 
    ```sh
    cp .env.example .env
+   chmod 600 .env
    ```
+
+   The second line keeps other accounts on the computer from reading the file, which will hold the database password. On Windows
+   it changes nothing: in PowerShell, leave it out.
 
 2. In `.env`, set `POSTGRES_PASSWORD` to a long value of letters and digits. For a first try on your own computer, keep
    `BASE_URL` as it is.
@@ -38,7 +42,14 @@ The token changes each time Penny starts, and stops working once an admin exists
 To put Penny on a public server, follow [docs/deployment.md](docs/deployment.md). It covers the reverse proxy that provides
 HTTPS, hosting panels, CDNs and visitors' countries.
 
-If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
+If port 8080 is taken, use another one, such as 8081, and set both of these in `.env`:
+
+```sh
+PUBLISH_ADDR=127.0.0.1:8081
+BASE_URL=http://localhost:8081
+```
+
+Keep `127.0.0.1:` in front of the port: a port alone opens Penny to every network.
 
 ## Everyday use
 
@@ -94,8 +105,9 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
 - **Deleted links** and their clicks disappear from all figures, also for past days. Disable a link to keep them.
 - **CSV**: "Download as CSV" gives one line for each link and day with clicks, for the range and filters on the page: day, short
   address, title, tags, owner, clicks and unique visitors. It is UTF-8 text, separated by commas; if your spreadsheet shows one
-  column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run. A
-  very large file must finish within 30 seconds; if it does not, choose a shorter range or one tag.
+  column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run, and
+  so does one of these signs after a `;`, a tab or a line break, where some spreadsheets start a new cell. A very large file must
+  finish within 30 seconds; if it does not, choose a shorter range or one tag.
 
 ## API
 
@@ -295,7 +307,7 @@ go test ./...
 After changing a file in `internal/db/queries` or `internal/db/migrations`, generate the database code again:
 
 ```sh
-docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 generate
+docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537 generate
 ```
 
 ### Before merging
@@ -306,20 +318,20 @@ change them there and here together.
 
 ```sh
 # Lint
-docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0 golangci-lint run
+docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 golangci-lint run
 
 # Tests, with the race detector
 docker run --rm --network penny-test_default -v "$PWD:/src" -w /src \
   -e TEST_DATABASE_URL='postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable' golang:1.27 go test -race ./...
 
 # The generated database code is up to date
-docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
+docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537 diff
 
 # The backup script
 docker run --rm -v "$PWD:/src" -w /src alpine:3.25 sh scripts/backup_test.sh
 
 # No secrets in the files or the history
-docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact
 
 # No known weakness in the code's libraries
 docker run --rm -v "$PWD:/src" -w /src golang:1.27 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
@@ -331,9 +343,9 @@ docker pull postgres:18-alpine
 mkdir -p dist
 docker save -o dist/penny.tar penny:check
 docker save -o dist/postgres.tar postgres:18-alpine
-docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0 \
+docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
   docker-archive:dist/penny.tar --only-fixed --fail-on negligible -c .grype.yaml
-docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0 \
+docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
   docker-archive:dist/postgres.tar --only-fixed --fail-on negligible -c .grype.yaml
 
 # The image builds for both processor types

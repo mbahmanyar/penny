@@ -133,7 +133,8 @@ Compose project. The names of its screens differ from panel to panel.
    TRUSTED_PROXIES=the range from step 1
    ```
 
-   If port 8080 is taken on the server, also set `PUBLISH_ADDR`, for example to `127.0.0.1:18080`.
+   If port 8080 is taken on the server, also set `PUBLISH_ADDR`, for example to `127.0.0.1:18080`. Keep the address in front of
+   the port: a port alone opens Penny to every network.
 4. Add your domain for the service `app` with container port `8080`, and turn on HTTPS with a certificate. The panel's proxy must
    be on a network with `app`: most panels connect it by themselves.
 5. Deploy. Some panels apply a changed domain only at the next deployment.
@@ -190,7 +191,26 @@ a firewall on the server itself.
 - Cloudflare: <https://www.cloudflare.com/ips-v4> and <https://www.cloudflare.com/ips-v6>
 - Another CDN: the list that it publishes.
 
-These ranges can change, so check them from time to time.
+These ranges change now and then, so check them from time to time.
+
+**Without such a firewall**, let nginx refuse everyone else. In the [nginx example](#example-with-nginx), add these lines to the
+`server` block that listens on port 443, above `location /`, with one `allow` line for each range of the list, IPv4 and IPv6:
+
+```nginx
+    # Only the CDN. Its ranges change now and then.
+    allow FIRST_RANGE_OF_THE_LIST;
+    allow NEXT_RANGE_OF_THE_LIST;
+    deny all;
+```
+
+Then run `sudo nginx -t && sudo systemctl reload nginx`. Opened directly, without the CDN, your server must now answer with
+`403 Forbidden`:
+
+```sh
+curl -sI --resolve links.example.com:443:ADDRESS_OF_YOUR_SERVER https://links.example.com/
+```
+
+The block for port 80 needs no such lines, because it only sends people on to HTTPS and never to Penny.
 
 ## CDN alone
 
@@ -367,6 +387,10 @@ if you have to type `sudo` before `docker`, use root. For that, enter `sudo -i` 
 The folder after the colon must exist, and its name may only have letters, digits and `.` `_` `/` `~` `-`. The script never deletes
 copies on the other machine. How long you keep them is up to you, so delete old ones there before the disk is full.
 
+Whoever takes over Penny's server can also delete or change the copies there, because its key logs in as `penny-backup`. So now and
+then, make a further copy that this user cannot change, for example with the other machine's own backup, or on a disk that you
+unplug afterwards.
+
 ### Every night
 
 Cron can start the backup. As the user who made the backup above, enter `crontab -e` and add these two lines at the end, with your
@@ -462,7 +486,13 @@ Under a hosting panel, follow [Restoring under a hosting panel](#restoring-under
      ```
 
      Put your saved `.env` into this folder, and your logo into `brand`. If the `.env` is lost, make a new one as described under "First
-     run" in the `README.md`. `POSTGRES_PASSWORD` may be another one than before.
+     run" in the `README.md`. `POSTGRES_PASSWORD` may be another one than before. Then keep other accounts on the server from
+     reading the database password in the file:
+
+     ```sh
+     chmod 600 .env
+     ```
+
    - **Where Penny is installed already**, go to its folder, and leave `POSTGRES_PASSWORD` as it is: the database there knows only this one.
 
    All further commands are for this folder.
@@ -669,6 +699,8 @@ with `docker exec NAME_OF_THE_DATABASE_CONTAINER` in place of `docker compose ex
    ```
 
    If there is one, `TRUSTED_PROXIES` does not include the address your proxy connects from, or the header has another name.
+
+Of each container's log, Docker keeps at most three files of 10 MB, as `compose.yaml` sets it.
 
 ## Updating
 

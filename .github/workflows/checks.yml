@@ -2,7 +2,10 @@
 #
 # Strangers can open pull requests, so this workflow can only read: it has no secrets, never uses
 # pull_request_target, and puts no text from the event into a command. The only action is fixed to a commit,
-# because a tag can be moved to other code.
+# because a tag can be moved to other code. For the same reason, the other tools in images are fixed to a
+# digest. golang, alpine and postgres, which Penny is built and shipped with, and the Dockerfile's build
+# frontend keep a version tag, so that they get security updates by themselves. The runner's system and the
+# lists of known weaknesses change by themselves too.
 name: checks
 
 on:
@@ -33,9 +36,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Lint
-        run: docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0 golangci-lint run
+        run: docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 golangci-lint run
       - name: The generated database code is up to date
-        run: docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
+        run: docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537 diff
 
   test:
     name: Tests, with the race detector
@@ -65,7 +68,7 @@ jobs:
           # The complete history. Without it, older commits would go unchecked, and the job would still pass.
           fetch-depth: 0
       - name: No secrets in the files or the history
-        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact
 
   backup:
     name: The backup script
@@ -109,11 +112,11 @@ jobs:
           docker save -o dist/postgres.tar postgres:18-alpine
       - name: No known weakness in Penny's image
         run: |
-          docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0 \
+          docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
             docker-archive:dist/penny.tar --only-fixed --fail-on negligible -c .grype.yaml
       - name: No known weakness in the Postgres image
         run: |
-          docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0 \
+          docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 \
             docker-archive:dist/postgres.tar --only-fixed --fail-on negligible -c .grype.yaml
 
   image:
