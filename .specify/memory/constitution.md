@@ -87,8 +87,10 @@ Rationale: tests belong where a silent mistake would leak data, break links or c
   `spec.md` and `plan.md` before implementation starts.
 - If a feature needs to differ from the PRD, the PRD MUST be updated first.
 - A feature is done when lint, tests, the secret scan and the image build pass, its acceptance
-  criteria are met, and it runs with `docker compose up`. There is no CI service, so these checks
-  MUST be run before each merge with the commands in `README.md`.
+  criteria are met, and it runs with `docker compose up`. These checks
+  MUST be run before each merge with the commands in `README.md`. CI repeats them on every push and
+  pull request, and a failure there MUST be corrected before the next merge. CI MUST hold no secrets
+  and MUST NOT deploy, tag or publish.
 
 ## Governance
 
@@ -100,4 +102,4 @@ Rationale: tests belong where a silent mistake would leak data, break links or c
 - Versions follow semantic versioning: MAJOR for removing or redefining a principle, MINOR for
   adding one or materially expanding guidance, PATCH for wording.
 
-**Version**: 1.1.2 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-22
+**Version**: 1.2.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-27
