@@ -704,7 +704,75 @@ Of each container's log, Docker keeps at most three files of 10 MB, as `compose.
 
 ## Updating
 
-Read this before you get a newer version of Penny.
+Each version of Penny has a tag in its repository, such as `v1.0.0`. An update gets the code of a tag, builds it and starts it.
+Read all of the steps before you begin. All commands are for Penny's folder. Under a hosting panel, follow
+[Updating under a hosting panel](#updating-under-a-hosting-panel) instead.
+
+1. **See which versions exist**:
+
+   ```sh
+   git fetch --tags
+   git tag
+   ```
+
+2. **Read what changes**: the file `CHANGELOG.md` of the new version, from the version that you run up to the new one. Here, and in
+   step 6, put the version that you want in place of `v1.0.0`:
+
+   ```sh
+   git show v1.0.0:CHANGELOG.md
+   ```
+
+3. **Make a backup**, and give it a name of its own, here with the name that the script showed. Under this name, the script does not
+   delete it. If you have set up [a copy on another machine](#a-copy-on-another-machine), use the command from its step 5 in place
+   of the first line.
+
+   ```sh
+   sh scripts/backup.sh
+   mv backups/penny-20270115-093000.dump backups/penny-before-update.dump
+   ```
+
+   A version before 1.0.0 has no such script. Use these two commands instead. The second one reads the backup to its end, and shows
+   nothing if it is whole:
+
+   ```sh
+   (umask 077 && mkdir -p backups && docker compose exec -T postgres pg_dump -U penny -d penny -Fc > backups/penny-before-update.dump)
+   docker compose exec -T postgres pg_restore -f /dev/null < backups/penny-before-update.dump
+   ```
+
+4. **Change settings** that the new version no longer accepts, as `CHANGELOG.md` says, while the older version is still running. If
+   you come from a version before 1.0.0, follow [Before updating to 1.0.0](#before-updating-to-100), all of it before step 6.
+5. **Note the version that you have**, for going back:
+
+   ```sh
+   git describe --tags --always
+   ```
+
+   It shows a tag, such as `v1.0.0`, or before 1.0.0 the short name of a commit.
+6. **Get the new version** by its tag. The running Penny is not changed yet.
+
+   ```sh
+   git checkout v1.0.0
+   ```
+
+   Git then says that you are in a "detached HEAD" state, which is right here. If it refuses because you changed a file of the
+   repository, such as the `Caddyfile`, note what you changed, undo it with `git checkout -- Caddyfile`, with the name of your file,
+   and repeat this step.
+7. **Build and start it**:
+
+   ```sh
+   docker compose pull postgres
+   docker compose build --pull
+   docker compose up -d --wait
+   ```
+
+   The first line gets the newest corrections of Postgres 18. Penny keeps running during the first two. Links do not work for a short time while Docker replaces the containers.
+8. **Check** that both containers are healthy, open a short link, log in, and [look for warnings](#check-that-it-works):
+
+   ```sh
+   docker compose ps
+   ```
+
+   If Penny does not start, `docker compose logs app` says why.
 
 ### Before updating to 1.0.0
 
@@ -748,3 +816,54 @@ starting the other, because both need ports 80 and 443. So have the new proxy re
 4. Open a short link to see that it works. Then remove the `COMPOSE_PROFILES=caddy` line from `.env`.
 5. Nothing renews the borrowed certificate. Get one of your own now, as in step 2 of the example, put its paths into the two
    `ssl_` lines again, run `sudo nginx -t && sudo systemctl reload nginx`, and delete `/etc/nginx/from-caddy`.
+
+**3. If `PUBLISH_ADDR` is a port alone**, such as `8081`, Penny is open to every network. Write `127.0.0.1:8081`, with your port,
+and run `docker compose up -d`, or deploy again in your hosting panel. An address that you chose on purpose, as under
+[CDN alone](#cdn-alone), stays.
+
+**4. Keep other accounts from reading `.env`**, which holds the database password:
+
+```sh
+chmod 600 .env
+```
+
+### Going back
+
+A newer version may change the database, and an older one cannot undo that. So going back means getting the older version and
+restoring the backup that you made before the update. Everything since that backup is lost, as under [Restoring](#restoring).
+
+The older version brings its own, older copy of this guide, so keep the newer one open, for example in your browser.
+
+1. Make a backup of what is there now, in case you need it after all:
+
+   ```sh
+   sh scripts/backup.sh
+   ```
+
+2. Get the older version, with the tag or commit that you noted in step 5 in place of `THE_OLDER_VERSION`:
+
+   ```sh
+   git checkout THE_OLDER_VERSION
+   ```
+
+3. Follow [Restoring](#restoring) with `backups/penny-before-update.dump` as the backup, and leave out its step 3. Its step 4 builds
+   the older version.
+
+Settings that you changed for 1.0.0 can stay: the older version understands them. Your own reverse proxy can stay too.
+
+### Updating under a hosting panel
+
+The panel gets the code and builds it, so you choose the version there.
+
+1. Make a backup as in [Backups under a hosting panel](#backups-under-a-hosting-panel), and rename it to
+   `/srv/penny-backup/backups/penny-before-update.dump`. Before your first update to 1.0.0, the server has no script yet: copy
+   `scripts/backup.sh` of 1.0.0 there, as its step 1 says.
+2. Read `CHANGELOG.md` of the new version, and change the settings that it names while the panel still runs the older version.
+   If the panel deploys by itself when its branch changes, do this before the branch changes.
+3. Note which commit the panel deployed last, for going back.
+4. In the panel, choose the tag of the new version. If it can only follow a branch, bring that branch to this version. Then deploy.
+   If the build stops because `go.mod` needs a newer Go, run `docker pull golang:1.27-alpine` on the server, and deploy again.
+5. Open a short link, log in, and look at the log of `app` for warnings.
+
+To go back, choose the older commit or tag in the panel, deploy, and follow
+[Restoring under a hosting panel](#restoring-under-a-hosting-panel) with `penny-before-update.dump` as the backup.

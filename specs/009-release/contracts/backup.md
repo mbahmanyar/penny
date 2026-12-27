@@ -41,7 +41,7 @@ It is one of the checks before merging.
   is lost since the last one, slugs that become free again and so an extra backup before printing, and keeping backups private.
 - **Restoring**: the steps below, then how to check: open a link, log in, compare the counts.
 - **Trying a backup**: in a separate container, without touching Penny.
-- **Updating**: read `CHANGELOG.md`, back up, change removed settings first (below), get the version by its tag, `docker compose build --pull`, `docker compose up -d --wait`, check. Going back:
+- **Updating**: read `CHANGELOG.md`, back up, change removed settings first (below), get the version by its tag, `docker compose pull postgres`, `docker compose build --pull`, `docker compose up -d --wait`, check. Going back:
   get the old tag, build, and restore the backup from before.
 
 **Before updating to 1.0.0**, both on the running older version, which already understands them:

@@ -1,14 +1,35 @@
 # Penny
 
-A small link shortener that you host yourself: one Go program and Postgres, run with Docker Compose.
+A small link shortener that you host yourself. It is for one person or a small team that manages marketing links next to an
+existing website: short links on your own domain, which you can tag, print as QR codes and measure. It is one Go program and
+Postgres, run with Docker Compose.
 
-Penny is being built step by step. So far it has accounts and short links: random or custom addresses, tags, UTM fields, an
-overview for admins who can stop any link, QR codes for print, links that expire, links with a password, click statistics, an API
-for your own programs, and a connector for AI assistants. See [docs/prd.md](docs/prd.md) for what is planned.
+With Penny you can:
+
+- create short links with random or chosen addresses, tags and UTM fields;
+- let a link expire, protect it with a password, or disable it;
+- download a QR code for print;
+- see clicks, visitors, devices, referring sites and, with a CDN that reports them, countries, and download the figures as CSV;
+- give others in your team an account of their own, with admins who see everyone's links;
+- create links from your own programs through an API, or from an AI assistant.
+
+On purpose, Penny leaves out:
+
+- public registration and guest links: an admin adds each person;
+- sending email: you pass on a set-password link yourself;
+- teams, and roles other than admin and user;
+- running more than one instance of the app;
+- other languages: the interface is in English only.
+
+Where to find the rest:
+
+- [docs/deployment.md](docs/deployment.md): put Penny on a public server, back it up, restore it and update it.
+- [CHANGELOG.md](CHANGELOG.md): what each version contains, and its known limits.
+- [SECURITY.md](SECURITY.md): how to report a weakness privately.
 
 ## First run
 
-You need Docker with Compose.
+You need Docker with Compose, and a copy of this repository. Run the commands in its folder.
 
 1. Create your settings file:
 
@@ -29,6 +50,9 @@ You need Docker with Compose.
    docker compose up -d --wait
    ```
 
+   The first start builds Penny, which takes some minutes. If the build stops because `go.mod` needs a newer Go, your computer has
+   an older `golang` image: run `docker compose build --pull`, and then this command again.
+
 4. Find the setup token in the log:
 
    ```sh
@@ -36,6 +60,7 @@ You need Docker with Compose.
    ```
 
 5. Open the address you set as `BASE_URL`, enter the token and create your admin account.
+6. Create your first link on the Links page, and open its short address.
 
 The token changes each time Penny starts, and stops working once an admin exists.
 
@@ -74,7 +99,8 @@ Keep `127.0.0.1:` in front of the port: a port alone opens Penny to every networ
 - **When someone leaves**: deactivate or remove them on the Users page. Their links keep working, and move to you, with their clicks,
   if you remove them.
 - **Add someone**: on the Users page, add the person and send them the link that Penny shows. They choose their own password with it.
-- **Forgotten password**: an admin creates a new link on the person's page.
+- **Forgotten password**: an admin creates a new link on the person's page. An open link stops working when that person's password
+  or email changes. When an admin is deactivated, removed or demoted, all open links stop working.
 - **No admin can log in**: run this on the server, and open the link that it prints.
 
   ```sh
@@ -108,6 +134,7 @@ Keep `127.0.0.1:` in front of the port: a port alone opens Penny to every networ
   column, import it and choose these. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that it is not run, and
   so does one of these signs after a `;`, a tab or a line break, where some spreadsheets start a new cell. A very large file must
   finish within 30 seconds; if it does not, choose a shorter range or one tag.
+- **Many at once**: when many figures are read at the same time, Penny can ask you to try again in a moment. Links keep working.
 
 ## API
 
@@ -162,7 +189,7 @@ the server, built as one file for your computer. It needs no Docker or database 
 ### Build the connector
 
 You need Docker and a copy of this repository. Run the command for your system in the folder of the repository. It takes a few
-minutes and puts one file into `bin`.
+minutes and puts one file into `bin`. If it stops because `go.mod` needs a newer Go, run `docker pull golang:1.27` and try again.
 
 Windows, in PowerShell:
 
@@ -294,9 +321,27 @@ If the assistant starts but a request fails, it tells you the reason:
   be stopped behind its HTTPS proxy or CDN. Open the address in your browser to see.
 - **Too many requests**: wait as long as it says. The limit is that of the [API](#api), and counts for each key.
 
+## Versions
+
+A version number such as `1.2.3` follows semantic versioning. It is a promise about your short links, your settings, the API under
+`/api/v1` and the tools of the connector:
+
+- **A new second or third number**, such as 1.3.0 or 1.2.4, is a safe update: what works keeps working, and you have nothing to
+  change by hand.
+- **A new first number**, such as 2.0.0, means that the update needs manual work, or that something no longer works the same.
+
+[CHANGELOG.md](CHANGELOG.md) says what each version changes. [Updating](docs/deployment.md#updating) shows how to move to a newer
+version, with a backup first, and how to go back.
+
 ## Development
 
-You need Go 1.27 and Docker.
+You need Go 1.27.5 or newer, and Docker. An older `golang` image on your computer refuses to build Penny, so fetch the current ones
+first:
+
+```sh
+docker pull golang:1.27
+docker pull golang:1.27-alpine
+```
 
 ```sh
 docker compose -f compose.test.yaml up -d --wait
