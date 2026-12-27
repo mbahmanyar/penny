@@ -5,7 +5,7 @@
   documentation
 - **How**: four separate reviews that read the code and sent requests to a running trial Penny. Every critical, high and medium finding was
   then reproduced or confirmed in the code, corrected, and tried again on the corrected version
-- **Result**: no critical or high finding. All 8 medium findings are corrected. Of the low ones, 3 are accepted and the others corrected
+- **Result**: no critical or high finding. All 10 medium findings are corrected. Of the low ones, 3 are accepted and the others corrected
 
 Ratings are those of FR-012 in [spec.md](../spec.md).
 
@@ -25,7 +25,7 @@ Ratings are those of FR-012 in [spec.md](../spec.md).
 | Visitor addresses and proxy headers | 9 ways to fake an address; wrong settings; an untrusted sender | A faked header did not get past correct settings. Unsafe settings stop the start |
 | Secrets in logs, errors and the database | Every logging call; marked texts in all fields, then a search through the complete log and database | Findings 11 and 13. No password, token, key or full visitor address was found |
 | Protective headers and caching | 18 addresses with 3 methods | Present everywhere; nothing private is cached |
-| Excessive requests | Code; size and time limits; cost of the slowest pages and of a password check | Findings 1 and 9 |
+| Excessive requests | Code; size and time limits; cost of the slowest pages and of a password check; redirects beside large statistics, with the [load test](load-test.md) | Findings 1, 9, 18 and 19 |
 | What the supplied installation exposes | Published ports, rights in the containers, image contents, CI, the backup script, and the nginx example in a trial | Findings 7, 8, 12, 14, 15 and 16. Only `127.0.0.1` is published, and the database has no port outside |
 
 ## Findings
@@ -51,8 +51,10 @@ All of them are corrected. Tests are in the folder of the code concerned.
 | 15 | Low | The guide had only one way to let in nothing but the CDN, and did not say who can delete copied backups | Both are explained | The nginx lines were tried: an allowed address got an answer, another one 403 |
 | 16 | Low | The connector's hint that texts are data did not name all of them | It covers all texts | Tests in `internal/mcp` |
 | 17 | Low | A login could collide with a change to the same account, and one of them had to be repeated | Both lock in the same order | `TestSignInDuringAChangeToTheAccount` |
+| 18 | Medium | A few large statistics pages at once could take all database connections, and redirects then failed | Statistics use at most half of the connections. Others wait up to 10 seconds, and are then asked to try again | `TestFiguresLeaveConnectionsFree`, `TestFiguresDoNotStopLinks`, and the measurement in [load-test.md](load-test.md) |
+| 19 | Medium | One very large CSV file could use up Penny's memory where it is limited, and Penny then started again | The file is made row by row and kept compressed: at most 31 MB of memory for a file of 42 MB, where 256 MB were not enough before | `TestFileDoesNotHoldAllRows`, `TestFileWithManyLines`, and the same measurement |
 
-Finding 17 is no weakness, but came up during the corrections.
+Findings 18 and 19 came up while the load test was built. Finding 17 is no weakness, but came up during the corrections.
 
 ## Accepted
 
@@ -81,4 +83,4 @@ The history was not rewritten.
 
 - Real browsers, a real CDN and a hosting panel, and IPv6 from outside
 - A spreadsheet program opening the CSV files: how it splits them was simulated
-- Whether large statistics pages can hold up redirects: this belongs to the [load test](load-test.md)
+- How long one read of the figures may take: nothing limits it, but it no longer holds up redirects
