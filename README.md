@@ -315,6 +315,21 @@ docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
 # No secrets in the files or the history
 docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
 
+# No known weakness in the code's libraries
+docker run --rm -v "$PWD:/src" -w /src golang:1.27 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+# No known weakness in the images, as far as a correction exists. Accepted findings are in .grype.yaml.
+# The first run downloads Grype's database, which takes some minutes; the volume penny-grype keeps it.
+docker build --pull -t penny:check .
+docker pull postgres:18-alpine
+mkdir -p dist
+docker save -o dist/penny.tar penny:check
+docker save -o dist/postgres.tar postgres:18-alpine
+docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0 \
+  docker-archive:dist/penny.tar --only-fixed --fail-on negligible -c .grype.yaml
+docker run --rm -v "$PWD:/src" -w /src -v penny-grype:/db -e GRYPE_DB_CACHE_DIR=/db anchore/grype:v0.124.0 \
+  docker-archive:dist/postgres.tar --only-fixed --fail-on negligible -c .grype.yaml
+
 # The image builds for both processor types
 docker build --platform linux/amd64 .
 docker build --platform linux/arm64 .

@@ -1,0 +1,3 @@
+# Weaknesses in the images that Grype reports and that are accepted, for the check in README.md under
+# "Before merging". Each accepted finding stands here with its reason as a comment.
+ignore: []
