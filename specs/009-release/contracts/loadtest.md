@@ -23,7 +23,7 @@ On a real server, run the same command there. Not on one in use: it takes a whol
 2. Fill the database: one user, 10,000 links, 1 million clicks over the last 90 days.
 3. **Measure**: 100 requests per second on a fixed schedule, to links in random order, with changing visitor addresses (in the header that Penny is set to
    trust) and browser names. Redirects are not followed. Then wait until the clicks are written, at most 30 seconds.
-4. **Stop**: the same load again. After 10 seconds, the script stops Penny as Compose normally does, and starts it again. The program then compares.
+4. **Stop**: the same load again, for 20 seconds. After 10 seconds, the script stops Penny as Compose normally does, and starts it again. The program then compares.
 
 ## Output
 

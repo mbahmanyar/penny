@@ -215,7 +215,7 @@ The domain is a setting (`BASE_URL`), and Penny is expected to run behind a CDN.
 ### Public repository
 
 - MIT licence. No real domains, server addresses, keys or data in code, tests, docs, screenshots or git history.
-- Lint, tests, a secret scan and an image build pass before every merge. They are run by hand with the commands in the README; there is no CI service.
+- Lint, tests, a secret scan and an image build pass before every merge. They are run with the commands in the README, and GitHub Actions repeats them on every push and pull request. CI only checks: it holds no secrets, and never deploys, tags or publishes.
 
 ## Technical design
 
@@ -298,7 +298,7 @@ Each milestone is one Spec Kit feature, deployable on its own.
 6. **006 REST API** (G).
 7. **007 MCP server** (H).
 8. **008 Google sign-in**: skipped for v1, see Later. The number stays unused.
-9. **009 Release**: load test, security review, backup and restore test, no HTTPS proxy of its own any more, README, `v1.0.0`. The release is the source code at that tag; there are no ready-made downloads or images.
+9. **009 Release**: load test, security review, backup and restore test, no HTTPS proxy of its own any more, CI, README, `v1.0.0`. The release is the source code at that tag; there are no ready-made downloads or images.
 
 ## Later
 

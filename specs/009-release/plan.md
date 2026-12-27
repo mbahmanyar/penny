@@ -7,7 +7,7 @@
 ## Summary
 
 Penny itself changes little: a newer Go, one newer library, and whatever the security review finds. Around it come a tested backup script, a
-load test that runs with one command, and finished documentation. The optional HTTPS proxy and one CDN preset are removed. The proof that Penny keeps the PRD's promises is written down in this folder. The
+load test that runs with one command, and finished documentation. The optional HTTPS proxy and one CDN preset are removed. CI repeats the checks on every push. The proof that Penny keeps the PRD's promises is written down in this folder. The
 reasons behind each choice are in [research.md](research.md).
 
 ## Technical Context
@@ -15,7 +15,7 @@ reasons behind each choice are in [research.md](research.md).
 **Language/Version**: Go 1.27.5 (from 1.27.0); POSIX shell for two scripts
 
 **Primary Dependencies**: as in 007; `quic-go` raised to 0.59.1. Tools run in Docker or with `go run`, not added to `go.mod`: govulncheck 1.11.0,
-Grype 0.124.0
+Grype 0.124.0. CI: GitHub Actions with `actions/checkout` 7.0.1
 
 **Storage**: Postgres 18; no change to the schema
 
@@ -33,7 +33,7 @@ Grype 0.124.0
 
 ## Constitution Check
 
-*GATE: checked before research and again after design. Constitution v1.1.2.*
+*GATE: checked before research and again after design. Constitution v1.2.0, amended with this plan for CI.*
 
 | Principle | Result | How the design meets it |
 | --- | --- | --- |
@@ -74,6 +74,7 @@ specs/009-release/
 scripts/
 ├── backup.sh            # new
 └── backup_test.sh       # new: with stand-ins for docker, scp and ssh
+.github/workflows/checks.yml  # new: the checks before merging, on every push
 loadtest/
 ├── run.sh               # new: starts, stops and always cleans up
 ├── compose.yaml         # new: limits, on top of the real compose.yaml
@@ -104,11 +105,12 @@ Each step ends with passing tests.
 
 1. **Newer Go and library** (story 2): first, so that everything after it is tested with what gets released. Add the two checks for known weaknesses.
 2. **Removals** (FR-030 to FR-033): Caddy, the preset, the two names, the nginx example. Before the review, so that it sees what gets released.
-3. **Backup and restore** (story 1): the script and its test, the guide, then the full loss and restore by the written steps.
-4. **Security review** (story 2): four reviews, reproduce, rate, correct with tests, report.
-5. **Load test** (story 3): after the corrections, because they can change the speed. A short run while building it, the full run on the final code.
-6. **Documentation** (story 4): README, updating, changes, reporting a weakness; then try every command.
-7. **Release checks** (story 5): each criterion with its evidence, the history, `docs/releasing.md`. Then finish into `dev` and stop.
+3. **CI** (FR-034 to FR-036): now, so that everything after it is checked on each push. Later checks are added to it together with the README.
+4. **Backup and restore** (story 1): the script and its test, the guide, then the full loss and restore by the written steps.
+5. **Security review** (story 2): four reviews, reproduce, rate, correct with tests, report.
+6. **Load test** (story 3): after the corrections, because they can change the speed. A short run while building it, the full run on the final code.
+7. **Documentation** (story 4): README, updating, changes, reporting a weakness; then try every command.
+8. **Release checks** (story 5): each criterion with its evidence, the history, `docs/releasing.md`. Then finish into `dev` and stop.
 
 The four reviews only read, so they may run at the same time. Work that changes files goes to one `implementer` at a time; use Opus for the
 backup and for corrections about access or sign-in. The load test runs alone, because other work would falsify its times.
@@ -125,6 +127,9 @@ backup and for corrections about access or sign-in. The load test runs alone, be
   environment.
 - **The update stops a running server that still uses the preset.** Penny then refuses to start, and links stop working. A merge into `main` deploys, so
   the maintainer changes the server's settings before it. `CHANGELOG.md` and the release guide put this first.
+- **CI runs code from strangers' pull requests.** It has only reading rights and no secrets, so there is nothing to take. The workflow is part of the
+  security review.
+- **CI and the README drift apart.** Whoever changes a check changes both; the final checks compare them.
 - **The names remain in the public history.** Accepted by the maintainer. Agents get the names in their task and must not write them into
   files or commit messages.
 - **A restore under a hosting panel differs**, and cannot be tried here. The guide gives the commands with container names, and it is on the maintainer's list.

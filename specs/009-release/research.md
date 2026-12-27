@@ -50,6 +50,22 @@ Versions were checked and the findings below tried on 2026-12-27, in throwaway c
 - **What stays**: the advice on hosting panels (finding the network's range, mounting a logo, container names) is useful for any of them.
 - **Limit**: the names stay in 14 earlier commits, in some commit messages and on GitHub. The maintainer decided not to change the history.
 
+## CI
+
+- **Decision**: one GitHub Actions workflow, `.github/workflows/checks.yml`, for every push, every pull request, a weekly run and a start by hand. Its
+  jobs run side by side: lint and generated code; tests with the race detector; secrets in files and history; the backup script; known weaknesses; the
+  image for amd64 and arm64. The weekly run only does the known weaknesses.
+- **Rationale**: the code is already on GitHub. Each job uses the Docker commands of the README, so a failure can be repeated on any
+  computer. Pushes are covered as well as pull requests, because features are merged without one here.
+- **Safety**: `permissions: contents: read`, no secrets, and the event `pull_request`, never `pull_request_target`, which would give a stranger's code more
+  rights. The only action is `actions/checkout` 7.0.1, fixed to commit `3d3c42e5aac5ba805825da76410c181273ba90b1`, with `persist-credentials: false`.
+  A tag can be moved to other code; a commit cannot.
+- **Limits**: GitHub may switch off the weekly run of a public repository after about 60 days without activity; check this in its documentation. A
+  failure does not block a merge or the deployment from `main` by itself.
+- **Keeping both the same**: the commands stand in the README and in the workflow. A comment in each points to the other.
+- **Alternatives considered**: running CI only for pull requests, which would miss this project's merges; ready-made actions for Go, lint and scanning,
+  each one more part to trust; deploying from CI, which would need secrets.
+
 ## Security review
 
 - **Decision**: four separate read-only reviews by `spec-reviewer`, each with some of the areas in FR-010, on a running Penny where that helps.

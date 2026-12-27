@@ -31,9 +31,10 @@ Use separate folders, project names and ports. Never use the data of a Penny in 
 | 10 | Start the state before this feature with data, follow "Updating" to the new one, then follow the way back | Counts equal both times (SC-007) | 4 |
 | 11 | Try every command in the README and the deployment guide, open every link, and compare each setting with `.env.example` and the code | All work; what needs a real CDN, hosting panel or Mac is listed | 4 |
 | 12 | Read `results/release-checks.md` against the PRD | Every criterion passed, with evidence | 5 |
-| 13 | Follow `docs/releasing.md` in a scratch clone without a remote, up to the tag | The tag marks the same files that were checked | 5 |
+| 13 | Follow `docs/releasing.md` in a scratch clone without a remote, up to the tag. The maintainer allowed the merge and tag there, and only there | The tag marks the same files that were checked | 5 |
 | 14 | Start the older version with the removed preset and a header from a trusted proxy, then follow the steps before updating, and update. Also update without them | Failed logins are still counted per visitor; without the steps, a clear refusal to start | 4 |
 | 15 | Search all current files for the two company names, ignoring letter case | Nothing | 2 |
 | 16 | Follow the guide's nginx example with a self-made certificate | HTTPS works, the login cookie is `Secure`, and visitors are told apart | 4 |
+| 17 | On a branch for trying, push a failing test, then a lint error, then a correct state. Look at "Actions" on GitHub | Failed, failed, passed, each within 15 minutes; no job has more than reading rights | 2 |
 
 Only the maintainer can do: changing the settings of the running server before the update, a phone and a printed code, a real CDN or hosting panel, a Mac, turning on private reporting at GitHub, and the release itself.

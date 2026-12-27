@@ -33,6 +33,7 @@ server, and prepares version 1.0.0. The terms **user**, **admin**, **operator** 
   provides HTTPS, and the guide says what it must do.
 - Q: Which hosting and CDN companies may be named? → A: Two that the maintainer named are removed from all current files, and the setting made for one
   of them from the program. The history is not changed, so the names stay findable in earlier commits.
+- Q: Should the project have CI? → A: Yes. This replaces the decision in 001 to have none. It repeats the checks before merging, and does nothing else.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -275,6 +276,14 @@ the maintainer decides.
 - **FR-033**: The update steps MUST tell operators how to replace the preset and the HTTPS proxy before they update. Replacing the preset MUST NOT
   interrupt Penny, and replacing the proxy at most for the moment of switching over.
 
+**CI**
+
+- **FR-034**: Every push and every pull request MUST automatically run the checks under "Before merging" in the README, with the same commands and
+  versions. The load test is not one of them, because shared computers give no reliable times.
+- **FR-035**: CI MUST only read the repository. It MUST hold no secrets, and MUST NOT deploy, tag, publish or change anything, also for a pull
+  request from a stranger. Any part of it made by others MUST be fixed to an exact state that cannot be changed afterwards.
+- **FR-036**: The checks for known weaknesses MUST also run once a week without a push, because new ones become known while nothing changes.
+
 ### Key Entities
 
 - **Backup**: one file with all data at one moment. Has a date and is private.
@@ -301,6 +310,7 @@ the maintainer decides.
 - **SC-009**: A search of all files and the complete history finds nothing private that the maintainer has not knowingly accepted.
 - **SC-010**: A search of all current files for the two company names finds nothing.
 - **SC-011**: A server that used the removed preset is updated by the written steps and afterwards still tells visitors apart by address.
+- **SC-012**: A push with a failing test, a lint error or a secret is shown as failed on GitHub, and a correct one as passed, within 15 minutes.
 
 ## Assumptions
 
