@@ -2,7 +2,7 @@
 
 What changed in each version of Penny, the newest first. The [README](README.md#versions) says what a version number promises.
 
-## 1.0.0 (not released yet)
+## 1.0.0 (2026-12-28)
 
 The first version.
 
