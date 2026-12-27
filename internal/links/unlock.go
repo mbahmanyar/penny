@@ -19,10 +19,12 @@ import (
 // UnlockLength is how long a right password keeps a link open in a browser.
 const UnlockLength = 24 * time.Hour
 
-// Wrong link passwords are limited per link and visitor address.
+// Wrong link passwords are limited per link and visitor address, and per link and
+// wide IPv6 block.
 const (
-	unlockWindow = 10 * time.Minute
-	unlockLimit  = 5
+	unlockWindow    = 10 * time.Minute
+	unlockLimit     = 5
+	unlockWideLimit = 20
 	// hashesAtOnce limits link password checks. Sign-in has its own hasher, so
 	// guesses on links cannot hold up sign-in.
 	hashesAtOnce = 2
@@ -111,9 +113,7 @@ func (s *Service) Unlock(ctx context.Context, slug, password string, from netip.
 		return Arrival{}, Proof{}, ErrEmptyPassword
 	}
 
-	try, err := s.limiter.Reserve(attempts.Rule{
-		Key: "link " + strconv.FormatInt(row.ID, 10) + " " + attempts.AddressBlock(from), Limit: unlockLimit,
-	})
+	try, err := s.limiter.Reserve(unlockRules(row.ID, from)...)
 	if err != nil {
 		return Arrival{}, Proof{}, err
 	}
@@ -130,6 +130,16 @@ func (s *Service) Unlock(ctx context.Context, slug, password string, from netip.
 	// held back by it.
 	try.Succeeded()
 	return arrive(row), newProof(*row.PasswordHash, row.Slug, s.now()), nil
+}
+
+// unlockRules are the limits that one try counts towards.
+func unlockRules(linkID int64, from netip.Addr) []attempts.Rule {
+	link := "link " + strconv.FormatInt(linkID, 10) + " "
+	rules := []attempts.Rule{{Key: link + attempts.AddressBlock(from), Limit: unlockLimit}}
+	if wide, ok := attempts.WideBlock(from); ok {
+		rules = append(rules, attempts.Rule{Key: link + wide, Limit: unlockWideLimit})
+	}
+	return rules
 }
 
 // passwordProblem checks a new link password. Any characters are allowed, and

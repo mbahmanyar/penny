@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,6 +92,42 @@ func TestSignInLimitAndItsAuditEntry(t *testing.T) {
 	}
 	if n := count(t, s, "SELECT count(*) FROM audit_log a WHERE a::text LIKE '%203.0.113%' OR a::text LIKE '%typed-secret%'"); n != 0 {
 		t.Error("the audit log holds an address or the typed email")
+	}
+}
+
+func TestWideLimitWritesOneAuditEntry(t *testing.T) {
+	s := NewService(dbtest.Pool(t), time.UTC)
+	s.hasher.Derive = func(_, _ []byte, _, _ uint32, _ uint8, size uint32) []byte { return make([]byte, size) }
+	refused := 0
+	for i := range wideLimit + 10 {
+		_, err := s.SignIn(t.Context(), fmt.Sprintf("user%d@example.com", i), "wrong password", inBlock(i))
+		if errors.As(err, &TooManyAttempts{}) {
+			refused++
+		} else if !errors.Is(err, ErrWrongCredentials) {
+			t.Fatal(err)
+		}
+	}
+	if refused != 10 {
+		t.Errorf("%d sign-ins were refused, want 10", refused)
+	}
+	if n := count(t, s, "SELECT count(*) FROM audit_log WHERE event = 'login_limit_reached'"); n != 1 {
+		t.Errorf("%d audit entries, want 1", n)
+	}
+}
+
+func TestTextsThatAreNoEmailShareACount(t *testing.T) {
+	s := NewService(dbtest.Pool(t), time.UTC)
+	addUser(t, s, "a@example.com", RoleUser)
+	for i, email := range []string{"", "nobody", "a b@example.com", "a\x00b", strings.Repeat("a", 255) + "@example.com"} {
+		if _, err := s.SignIn(t.Context(), email, "wrong password", here); !errors.Is(err, ErrWrongCredentials) {
+			t.Fatalf("text %d: %v", i+1, err)
+		}
+	}
+	if _, err := s.SignIn(t.Context(), "another", "wrong password", here); !errors.As(err, &TooManyAttempts{}) {
+		t.Errorf("a sixth text: %v", err)
+	}
+	if _, err := s.SignIn(t.Context(), "a@example.com", goodPassword, here); err != nil {
+		t.Errorf("an account from the same address: %v", err)
 	}
 }
 

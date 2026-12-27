@@ -54,7 +54,8 @@ If port 8080 is taken, set both `PUBLISH_ADDR` and `BASE_URL` to another port.
   in `.env` names (UTC if you set none), and the form shows which one.
 - **Share a link with a password**: visitors must enter it once a day in each browser. Letter case and spaces count. The password
   is never shown again: to change it, enter a new one, and everyone has to enter the new one. After 5 wrong tries in 10 minutes
-  from one place, Penny stops checking for up to 10 minutes.
+  from one place, Penny stops checking for up to 10 minutes. The same happens after 20 from one IPv6 /48 block, which often belongs
+  to one person. Short passwords can still be guessed, longer ones are safer.
 - **Campaigns**: give links the same tag to find them together, and fill in the UTM fields so that your website's analytics can tell
   where visitors came from.
 - **Everyone's links**: admins can choose "All links" or a person on the Links page. They can open any link and disable or enable

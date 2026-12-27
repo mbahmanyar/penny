@@ -94,3 +94,50 @@ func TestIPv6BlockCountsAsOneAddress(t *testing.T) {
 		t.Error("another address in the same /64 was allowed")
 	}
 }
+
+// inBlock is an address in one of the /64 blocks of 2001:db8:1::/48.
+func inBlock(n int) netip.Addr {
+	return netip.MustParseAddr(fmt.Sprintf("2001:db8:1:%x::1", n))
+}
+
+func TestLimitPerWideIPv6Block(t *testing.T) {
+	l := newTestLimiter()
+	for i := range wideLimit { // the first block is 2001:db8:1:0::/64
+		fail(t, l, fmt.Sprint("user", i), inBlock(i))
+	}
+	if !refused(l, "someone new", inBlock(wideLimit)) {
+		t.Error("attempt 61 from the same /48 was allowed")
+	}
+	if refused(l, "someone new", netip.MustParseAddr("2001:db8:2::1")) {
+		t.Error("another /48 is locked out")
+	}
+	if refused(l, "someone new", here) {
+		t.Error("an IPv4 address is locked out")
+	}
+}
+
+func TestIPv4HasNoWiderLimit(t *testing.T) {
+	for _, format := range []string{"203.0.113.%d", "::ffff:203.0.113.%d"} {
+		l := newTestLimiter()
+		for i := range 2 * wideLimit {
+			fail(t, l, fmt.Sprint("user", i), netip.MustParseAddr(fmt.Sprintf(format, i)))
+		}
+	}
+}
+
+func TestSuccessKeepsTheWideCount(t *testing.T) {
+	l := newTestLimiter()
+	for i := range wideLimit - 1 {
+		fail(t, l, "own account", inBlock(i))
+	}
+	rules := signInRules("own account", inBlock(0))
+	a, err := l.Reserve(rules...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Succeeded(rules[0].Key)
+	fail(t, l, "victim", inBlock(wideLimit))
+	if !refused(l, "victim", inBlock(wideLimit+1)) {
+		t.Error("signing in to an own account reset the limit for the /48")
+	}
+}

@@ -137,10 +137,12 @@ func TestPasswordInTheDashboard(t *testing.T) {
 	plain := s.addLink(admin, url.Values{"slug": {"plain"}})
 
 	form := body(t, s.get(path+"/edit", admin))
-	wantOnPage(t, "edit form", form, `name="password"`, `name="remove_password"`, "A password is set")
+	wantOnPage(t, "edit form", form, `name="password"`, `name="remove_password"`, "A password is set", "longer ones are safer")
 	wantNotOnPage(t, "edit form", form, "sesame")
 	wantNotOnPage(t, "form without a password", body(t, s.get(plain+"/edit", admin)), `name="remove_password"`)
-	wantNotOnPage(t, "create form", body(t, s.get("/app/links/new", admin)), `name="remove_password"`)
+	create := body(t, s.get("/app/links/new", admin))
+	wantNotOnPage(t, "create form", create, `name="remove_password"`)
+	wantOnPage(t, "create form", create, "longer ones are safer")
 	wantOnPage(t, "link page", body(t, s.get(path, admin)), "Password")
 	wantOnPage(t, "list", body(t, s.get("/app", admin)), "Password")
 

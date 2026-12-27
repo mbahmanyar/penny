@@ -81,7 +81,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 **Users**
 
 1. The admin adds a user with name, email and role. The app shows a set-password link once (single use, valid 72 hours), and the admin passes it on.
-2. Forgotten password: the admin generates a new set-password link. The login page says to ask the admin.
+2. Forgotten password: the admin generates a new set-password link. The login page says to ask the admin. A user's unused link stops working when their password or email changes. When an admin is removed, deactivated or demoted, every unused link stops working, and open invitations need a new one.
 3. **Edit**: the admin can correct a user’s name and email. The account, its links and its password stay the same.
 4. **Deactivate**: the user cannot log in and their API keys stop working, but their links keep working. Reversible.
 5. **Remove**: the user’s links, with their stats, move to the admin doing the removal and keep working. Their sessions and API keys are deleted. The confirmation page shows how many links move and how many active API keys will stop.
@@ -90,7 +90,7 @@ There are two roles. Permissions are enforced in the service layer, not in the U
 
 1. Emails are trimmed, lowercased and unique. Passwords have at least 10 characters, are checked against a common-password list, and are hashed with argon2id.
 2. Login errors never reveal whether an email exists.
-3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP. The limit is not per email alone, so a stranger cannot lock the admin out.
+3. Failed logins are limited to 5 per email and IP pair, and 20 per IP, in 15 minutes. An IPv6 /64 block counts as one IP, and all of an IPv6 /48 block together may fail 60 times. The limit is not per email alone, so a stranger cannot lock the admin out.
 4. Sessions are stored in Postgres and last 30 days. The cookie holds a random 256-bit token (only its hash is stored) and is `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is HTTPS.
 5. Changing or resetting a password ends all other sessions. Settings has “Log out everywhere”. Neither affects API keys, which are revoked one by one; Settings says so.
 6. Every state-changing browser request has CSRF protection.
@@ -130,7 +130,7 @@ Rules:
 ### D. Expiry and password
 
 - **Expiry**: a date and time entered in the instance time zone and stored in UTC.
-- **Password**: 4 to 128 characters, stored as an argon2id hash. A correct password sets a signed cookie for that link, valid 24 hours; changing the password invalidates it. The limit is 5 wrong tries per link and IP in 10 minutes.
+- **Password**: 4 to 128 characters, stored as an argon2id hash. A correct password sets a signed cookie for that link, valid 24 hours; changing the password invalidates it. The limit is 5 wrong tries per link and IP in 10 minutes, and 20 per link from one IPv6 /48 block. The form advises a longer password, because short ones can be guessed.
 - An existing link password can be replaced or removed, never viewed, not even by the admin.
 
 ### E. QR codes
@@ -148,7 +148,7 @@ Each click stores: time, link, country, device type, OS, browser, referrer domai
 - **Per link**: total and unique clicks, clicks over time (hourly for the last 24 hours, otherwise daily), top countries, devices, browsers, operating systems and referrers, and QR versus direct.
 - **Overview**: the same figures across all visible links, the top 10 links, and a tag filter to compare campaigns.
 - **Ranges**: 24 hours, 7, 30 and 90 days, and custom. Days follow the instance time zone.
-- **CSV export**: clicks per link per day for the selected range and filters. Cells starting with `=`, `+`, `-` or `@` are escaped so spreadsheets do not run them as formulas.
+- **CSV export**: clicks per link per day for the selected range and filters. Cells starting with `=`, `+`, `-` or `@`, or with one of them after a `;`, are escaped so spreadsheets do not run them as formulas.
 - New clicks appear within 60 seconds. Raw events are kept until deleted by hand; there are no rollup tables in v1.
 
 ### G. REST API

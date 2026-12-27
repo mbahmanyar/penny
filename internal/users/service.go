@@ -199,10 +199,14 @@ func emailProblem(email string) string {
 	if email == "" {
 		return "Enter an email address."
 	}
+	const invalid = "Enter a valid email address, like name@example.com."
+	if len(email) > 254 { // checked first, so that a long text is not parsed
+		return invalid
+	}
 	address, err := mail.ParseAddress(email)
 	ascii := strings.IndexFunc(email, func(r rune) bool { return r <= ' ' || r > '~' }) < 0
-	if err != nil || address.Address != email || !ascii || len(email) > 254 {
-		return "Enter a valid email address, like name@example.com."
+	if err != nil || address.Address != email || !ascii {
+		return invalid
 	}
 	return ""
 }

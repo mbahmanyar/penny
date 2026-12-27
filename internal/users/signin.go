@@ -33,13 +33,17 @@ func (s *Service) SignIn(ctx context.Context, email, password string, from netip
 // checkPassword runs then for the active account with this email if the password
 // is right. Every failure takes equally long and counts towards the limits.
 func (s *Service) checkPassword(ctx context.Context, email, password string, from netip.Addr, then func(User) error) error {
+	possible := emailProblem(email) == "" // anything else cannot be an account
+	if !possible {
+		email = notAnEmail
+	}
 	rules := signInRules(email, from)
 	try, err := s.limiter.Reserve(rules...)
 	if err != nil {
 		return err
 	}
 	var u User
-	if emailProblem(email) == "" { // anything else cannot be an account
+	if possible {
 		if u, err = found(s.queries.GetUserByEmail(ctx, email)); err != nil && !errors.Is(err, ErrNotFound) {
 			try.Cancelled()
 			return err
