@@ -1,0 +1,33 @@
+# The load test, on top of compose.yaml: see loadtest/run.sh. Relative paths count from the repository's folder.
+# Penny and Postgres share one processor core and 1 GB of memory, the size of a small server, without swap beyond
+# it. The program that sends the requests runs on another core.
+services:
+  app:
+    cpuset: "0"
+    mem_limit: 256m
+    memswap_limit: 256m
+    # Only the load test reaches this Penny.
+    ports: !reset []
+
+  postgres:
+    cpuset: "0"
+    mem_limit: 768m
+    memswap_limit: 768m
+
+  load:
+    image: golang:1.27
+    entrypoint: [go, run, ./loadtest]
+    working_dir: /src
+    cpuset: "1"
+    environment:
+      DATABASE_URL: postgres://penny:${POSTGRES_PASSWORD}@penny-postgres:5432/penny?sslmode=disable
+      LOAD_SECONDS: ${LOAD_SECONDS:-600}
+    volumes:
+      - .:/src:ro
+      - load-modules:/go/pkg/mod
+      - load-build:/root/.cache/go-build
+    networks: [penny]
+
+volumes:
+  load-modules:
+  load-build:

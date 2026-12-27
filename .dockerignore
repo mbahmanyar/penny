@@ -3,6 +3,7 @@
 .specify
 docs
 specs
+loadtest
 .env
 .env.*
 *.exe

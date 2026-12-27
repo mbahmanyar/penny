@@ -310,6 +310,27 @@ After changing a file in `internal/db/queries` or `internal/db/migrations`, gene
 docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1@sha256:70f53171d27b2424e9358869975455a6e955a5aa8e58a998a270a6e34e525537 generate
 ```
 
+### Load test
+
+This command shows whether redirects are fast enough and whether clicks get lost:
+
+```sh
+sh loadtest/run.sh
+```
+
+It starts a Penny of its own with the size of a small server, one processor core and 1 GB of memory, and fills it with 10,000 links
+and 1 million clicks. Then it sends 100 visitors per second for 10 minutes, and stops and starts Penny under the same load. While
+Penny is away, visitors may get no answer, but never a wrong one, and at the end every link must work again. The test reports the
+times, the failures and the clicks, ends with `result PASSED` or `result FAILED`, and exits with an error if it missed a target.
+
+- **You need** Docker, a POSIX shell (Git Bash on Windows) and at least 2 processor cores. It takes about 12 minutes. Run nothing
+  else meanwhile, because other work makes the times worse.
+- **It keeps to itself**: its project is `penny-load`, with its own network, volumes and settings (`loadtest/test.env` in place
+  of `.env`), and no published port. When it ends, also by Ctrl+C or a failure, it removes its containers and volumes.
+- **A quick look**: `LOAD_SECONDS=60 sh loadtest/run.sh` measures for 60 seconds. Less than 600 does not count for a release.
+- **On another server**, run the same command there, in a copy of this repository. Never do that on a server in use: the test takes
+  a whole processor core.
+
 ### Before merging
 
 With the test database from above running, all of these checks must pass. CI repeats them on every push and pull request, and
