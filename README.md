@@ -299,7 +299,9 @@ docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 generate
 
 ### Before merging
 
-Nothing runs these checks for you. With the test database from above running, all of them must pass:
+With the test database from above running, all of these checks must pass. CI repeats them on every push and pull request, and
+once a week the checks for known weaknesses. Its commands are in [.github/workflows/checks.yml](.github/workflows/checks.yml):
+change them there and here together.
 
 ```sh
 # Lint

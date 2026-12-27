@@ -1,0 +1,94 @@
+# The checks under "Before merging" in README.md, with the same commands and versions. Change both together.
+#
+# Strangers can open pull requests, so this workflow can only read: it has no secrets, never uses
+# pull_request_target, and puts no text from the event into a command. The only action is fixed to a commit,
+# because a tag can be moved to other code.
+name: checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Mondays, because new weaknesses become known while nothing changes. Only the jobs for those run then.
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+# A newer push stops the older run of the same branch. The event is part of the name, so that a push never
+# stops the weekly run.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and generated code
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: docker run --rm -v "$PWD:/src" -w /src golangci/golangci-lint:v2.16.0 golangci-lint run
+      - name: The generated database code is up to date
+        run: docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
+
+  test:
+    name: Tests, with the race detector
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the test database
+        run: docker compose -f compose.test.yaml up -d --wait
+      - name: Tests, with the race detector
+        run: |
+          docker run --rm --network penny-test_default -v "$PWD:/src" -w /src \
+            -e TEST_DATABASE_URL='postgres://postgres:postgres@postgres:5432/postgres?sslmode=disable' golang:1.27 go test -race ./...
+
+  secrets:
+    name: No secrets in the files or the history
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The complete history. Without it, older commits would go unchecked, and the job would still pass.
+          fetch-depth: 0
+      - name: No secrets in the files or the history
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+
+  libraries:
+    name: No known weakness in the code's libraries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No known weakness in the code's libraries
+        run: docker run --rm -v "$PWD:/src" -w /src golang:1.27 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  image:
+    name: The image builds for both processor types
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image for amd64
+        run: docker build --platform linux/amd64 .
+      # The runner has no emulation for ARM and needs none: Go cross-compiles, and the last stage runs nothing.
+      - name: Image for arm64
+        run: docker build --platform linux/arm64 .
