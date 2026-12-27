@@ -314,6 +314,9 @@ docker run --rm --network penny-test_default -v "$PWD:/src" -w /src \
 # The generated database code is up to date
 docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
 
+# The backup script
+docker run --rm -v "$PWD:/src" -w /src alpine:3.25 sh scripts/backup_test.sh
+
 # No secrets in the files or the history
 docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
 

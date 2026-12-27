@@ -121,7 +121,7 @@ backup and for corrections about access or sign-in. The load test runs alone, be
   the database or Compose afterwards means running the affected one again.
 - **The target is missed on one core.** Both programs, the disk and Docker Desktop share it. First find the cause; the target stays (FR-019).
   Docker Desktop's disk is slower than a server's, so a miss there can be compared with a real server.
-- **The backup script deletes the wrong files.** It only deletes `penny-*.dump` directly in its folder, after everything else succeeded. The test
+- **The backup script deletes the wrong files.** It only deletes names that it makes itself (`penny-YYYYMMDD-HHMMSS.dump`) directly in its folder, after everything else succeeded. The test
   puts other files beside them.
 - **Cron runs with few settings and hides errors.** The script finds its own folder, and the guide's cron line keeps the output. Tried in a minimal
   environment.
