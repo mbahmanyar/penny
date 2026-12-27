@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"time"
 
 	"penny/internal/db/sqlc"
 )
@@ -11,6 +12,9 @@ import (
 // ErrWrongCredentials is the only answer to a failed sign-in, so that it does not
 // reveal whether the account exists.
 var ErrWrongCredentials = errors.New("wrong email or password")
+
+// auditWait is how long an answer waits for its entry in the audit log.
+const auditWait = 3 * time.Second
 
 // SignIn checks an email and password, and returns a session token.
 func (s *Service) SignIn(ctx context.Context, email, password string, from netip.Addr) (string, error) {
@@ -68,7 +72,8 @@ func (s *Service) checkPassword(ctx context.Context, email, password string, fro
 	}
 
 	// The visitor may have left, but the entry still belongs in the log.
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditWait)
+	defer cancel()
 	for range try.Failed() {
 		entry := sqlc.WriteAuditParams{Event: eventLoginLimitReached, Source: sourceWeb}
 		if u.ID != 0 {

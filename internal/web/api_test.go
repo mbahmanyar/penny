@@ -1,12 +1,17 @@
 package web
 
 import (
+	"bufio"
 	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/gin-gonic/gin"
 
@@ -358,4 +363,137 @@ func TestWhatStopsAKey(t *testing.T) {
 	stopped("after removing the user", key)
 	wantRedirect(t, "their link", s.get("/theirs"), "https://www.example.com/sale")
 	wantOnPage(t, "the admin's links", body(t, s.get("/app", admin)), testBase+"/theirs")
+}
+
+// midway is a body that calls between after its first half was read.
+type midway struct {
+	parts   []string
+	between func()
+}
+
+func (m *midway) Read(p []byte) (int, error) {
+	if len(m.parts) == 0 {
+		return 0, io.EOF
+	}
+	if len(m.parts) == 1 {
+		m.between()
+	}
+	n := copy(p, m.parts[0])
+	m.parts = m.parts[1:]
+	return n, nil
+}
+
+// What stops a key also stops a request that had begun but was not complete.
+func TestAKeyIsCheckedAfterTheWholeRequestArrived(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	member := s.addUser(admin, "member@example.com", "user")
+	id := s.linkID(member, url.Values{"title": {"Before"}})
+	for stop, statement := range map[string]string{
+		"revoked":              "UPDATE api_keys SET revoked_at = now()",
+		"the user deactivated": "UPDATE users SET deactivated_at = now() WHERE email = 'member@example.com'",
+	} {
+		for _, r := range []struct{ method, path, first, second string }{
+			{http.MethodPost, linksPath, `{"title": "Late", `, `"destination": "https://www.example.com/sale"}`},
+			{http.MethodPatch, linksPath + "/" + id, `{"title": `, `"Late"}`},
+		} {
+			key := s.newKey(member, keyValues("Script", "read-write", ""))
+			var before string
+			req := s.apiRequest(r.method, r.path, key, "")
+			req.Body = io.NopCloser(&midway{parts: []string{r.first, r.second}, between: func() {
+				s.exec(statement)
+				before = s.stored()
+			}})
+			wantAPIError(t, stop+", "+r.method, s.do(req), 401, "invalid_key")
+			s.wantUnchanged(before)
+			s.exec("UPDATE users SET deactivated_at = NULL")
+		}
+	}
+}
+
+func TestTheKeyComesBeforeWhatIsWrongWithTheBody(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	id := s.linkID(admin, url.Values{})
+	reading, writing := s.newKey(admin, keyValues("Reader", "read", "")), s.newKey(admin, keyValues("Script", "read-write", ""))
+	bodies := map[string]struct {
+		body   func() io.Reader
+		status int
+		code   string
+	}{
+		"too large": {func() io.Reader { return strings.NewReader(strings.Repeat("a", maxBody+1)) }, 413, "too_large"},
+		"broken off": {func() io.Reader {
+			return io.MultiReader(strings.NewReader(oneLink), iotest.ErrReader(io.ErrUnexpectedEOF))
+		}, 400, "invalid_request"},
+	}
+	before := s.stored()
+	for _, r := range []struct{ method, path string }{{http.MethodPost, linksPath}, {http.MethodPatch, linksPath + "/" + id}} {
+		for name, b := range bodies {
+			send := func(key string) *http.Response {
+				req := s.apiRequest(r.method, r.path, key, "")
+				req.Body = io.NopCloser(b.body())
+				return s.do(req)
+			}
+			what := r.method + ", " + name
+			wantAPIError(t, what+", no key", send(""), 401, "invalid_key")
+			wantAPIError(t, what+", an unknown key", send(unknownKey), 401, "invalid_key")
+			wantAPIError(t, what+", a key that may only read", send(reading), 403, "read_only_key")
+			wantAPIError(t, what, send(writing), b.status, b.code)
+		}
+	}
+	s.wantUnchanged(before)
+
+	// Where a body has no meaning, its problems have none either.
+	for name, b := range bodies {
+		for _, r := range []struct {
+			method string
+			status int
+		}{{http.MethodGet, 200}, {http.MethodDelete, 204}} {
+			req := s.apiRequest(r.method, linksPath+"/"+s.linkID(admin, url.Values{}), writing, "")
+			req.Body = io.NopCloser(b.body())
+			wantStatus(t, r.method+", "+name, s.do(req), r.status)
+		}
+	}
+}
+
+// The server cancels a request whose body breaks off, but whoever sent it can
+// still read the answer. A recorder does not do that, so this uses a connection.
+func TestABodyThatBreaksOffOnAConnection(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	id := s.linkID(admin, url.Values{})
+	reading, writing := s.newKey(admin, keyValues("Reader", "read", "")), s.newKey(admin, keyValues("Script", "read-write", ""))
+	before := s.stored()
+	server := httptest.NewServer(s)
+	defer server.Close()
+	send := func(method, path, key string) *http.Response {
+		t.Helper()
+		conn, err := net.Dial("tcp", server.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Length: 500\r\n\r\n{",
+			method, path, s.baseURL.Host, key); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := body(t, res)
+		res.Body = io.NopCloser(strings.NewReader(text))
+		return res
+	}
+	for _, r := range []struct{ method, path string }{{http.MethodPost, linksPath}, {http.MethodPatch, linksPath + "/" + id}} {
+		wantAPIError(t, r.method+", an unknown key", send(r.method, r.path, unknownKey), 401, "invalid_key")
+		wantAPIError(t, r.method+", a key that may only read", send(r.method, r.path, reading), 403, "read_only_key")
+		wantAPIError(t, r.method, send(r.method, r.path, writing), 400, "invalid_request")
+	}
+	wantAPIError(t, "an unknown link", send(http.MethodPatch, linksPath+"/999999", writing), 404, "not_found")
+	server.Close() // waits for the last lines of the log
+	if logs := s.logs.String(); strings.Contains(logs, `"level":"ERROR"`) {
+		t.Errorf("log: %s", logs)
+	}
+	s.wantUnchanged(before)
 }

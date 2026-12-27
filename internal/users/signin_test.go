@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -139,6 +140,75 @@ func TestSignInStopsWhenTheVisitorLeaves(t *testing.T) {
 		if _, err := s.SignIn(ctx, "a@example.com", goodPassword, here); !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v", err)
 		}
+	}
+}
+
+func TestWaitingForASlotDoesNotCount(t *testing.T) {
+	s := NewService(dbtest.Pool(t), time.UTC)
+	u := addUser(t, s, "a@example.com", RoleUser)
+	derive, started, release := s.hasher.Derive, make(chan bool), make(chan bool)
+	s.hasher.Derive = func(p, salt []byte, passes, memory uint32, threads uint8, size uint32) []byte {
+		started <- true
+		<-release
+		return derive(p, salt, passes, memory, threads, size)
+	}
+	var busy sync.WaitGroup
+	for range s.hasher.Slots() {
+		busy.Go(func() { _, _ = s.hasher.Hash(context.Background(), goodPassword) })
+		<-started
+	}
+	for i := range 2 * (pairLimit + 1) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		var err error
+		if i%2 == 0 {
+			_, err = s.SignIn(ctx, u.Email, "wrong password", here)
+		} else {
+			err = s.ChangePassword(ctx, u, "", "wrong password", newPassword, here)
+		}
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("try %d: %v", i+1, err)
+		}
+	}
+	close(release)
+	busy.Wait()
+	s.hasher.Derive = derive
+	if n := count(t, s, "SELECT count(*) FROM audit_log"); n != 0 {
+		t.Errorf("%d audit entries", n)
+	}
+	for range pairLimit { // all of them are still free
+		if _, err := s.SignIn(t.Context(), u.Email, "wrong password", here); !errors.Is(err, ErrWrongCredentials) {
+			t.Fatalf("afterwards: %v", err)
+		}
+	}
+}
+
+func TestAuditEntryDoesNotHoldUpTheAnswer(t *testing.T) {
+	s := NewService(dbtest.Pool(t), time.UTC)
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE audit_log"); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		for range pairLimit - 1 {
+			_, _ = s.SignIn(t.Context(), "a@example.com", "wrong password", here)
+		}
+		_, err := s.SignIn(t.Context(), "a@example.com", "wrong password", here) // reaches the limit
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(auditWait + 10*time.Second):
+		_ = tx.Rollback(context.Background())
+		t.Errorf("the answer waited for the audit log, and then was %v", <-result)
 	}
 }
 
