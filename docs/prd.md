@@ -327,4 +327,5 @@ Decided for v1, then postponed. These rules apply when it is built:
 | --- | --- |
 | What is the final domain? Printed QR codes depend on it permanently. | Printing any QR code |
 | Which instance time zone (`TIMEZONE`, default UTC)? | Setting the first link expiry |
-| What is the GitHub path? The name Penny is final. The Go module is called `penny` until the path is known, then renamed. | Publishing on GitHub |
+
+Decided: the name Penny is final, and the Go module stays `penny`. Nobody imports its code, so it does not need the address of the repository.
