@@ -26,6 +26,15 @@ func (q *Queries) CreatePasswordToken(ctx context.Context, arg CreatePasswordTok
 	return err
 }
 
+const deleteAllPasswordTokens = `-- name: DeleteAllPasswordTokens :exec
+DELETE FROM password_tokens
+`
+
+func (q *Queries) DeleteAllPasswordTokens(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteAllPasswordTokens)
+	return err
+}
+
 const deletePasswordTokens = `-- name: DeletePasswordTokens :exec
 DELETE FROM password_tokens WHERE user_id = $1
 `

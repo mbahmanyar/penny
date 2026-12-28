@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -34,7 +35,9 @@ func (s *Server) changePassword(c *gin.Context) {
 	}
 	in := c.Request.PostForm
 	from, _ := s.visitorAddress(c)
-	err = s.users.ChangePassword(c.Request.Context(), u, cookie.Value, in.Get("current_password"), in.Get("password"), from)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), s.signInWait)
+	defer cancel()
+	err = s.users.ChangePassword(ctx, u, cookie.Value, in.Get("current_password"), in.Get("password"), from)
 	var problems users.FieldErrors
 	var limit users.TooManyAttempts
 	switch {
@@ -43,7 +46,8 @@ func (s *Server) changePassword(c *gin.Context) {
 	case errors.As(err, &limit):
 		s.renderSettings(c, http.StatusTooManyRequests, settingsData{form: form{Notice: tooMany(c, limit)}})
 	case err != nil:
-		s.fail(c, err)
+		// The time can also run out while the database stores the change.
+		s.signInFailed(c, err, "Penny could not finish in time. Your password may already be changed, so try the new one too.")
 	default:
 		c.Redirect(http.StatusSeeOther, "/app/settings?done=password")
 	}

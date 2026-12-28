@@ -118,3 +118,84 @@ func TestSessionWaitsForAPasswordChangeInProgress(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// expiredSession gives someone a session that is over.
+func expiredSession(t *testing.T, s *Service, u User) {
+	t.Helper()
+	token, err := s.startSession(t.Context(), s.queries, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(t.Context(), "UPDATE sessions SET expires_at = now() - interval '1 day' WHERE token_hash = $1",
+		hashToken(token)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Changes to an account lock the user first and then the sessions. A sign-in must
+// not have locked sessions while it waits for the user, or the two would block
+// each other for good.
+func TestSignInDuringAChangeToTheAccount(t *testing.T) {
+	s := NewService(dbtest.Pool(t), time.UTC)
+	u := addUser(t, s, "a@example.com", RoleUser)
+	expiredSession(t, s, u)
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	q := s.queries.WithTx(tx)
+	if _, err := q.GetUserForUpdate(t.Context(), u.ID); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := s.SignIn(t.Context(), u.Email, goodPassword, here)
+		result <- err
+	}()
+	if waitForLock(t, s, result) {
+		t.Fatal("the sign-in did not wait")
+	}
+	changeErr := q.DeleteUserSessions(t.Context(), u.ID)
+	if changeErr == nil {
+		changeErr = tx.Commit(t.Context())
+	}
+	_ = tx.Rollback(context.Background()) // frees the sign-in if something failed
+	if err := errors.Join(changeErr, <-result); err != nil {
+		t.Error(err)
+	}
+}
+
+// Two that clean up at once could hold different sessions and wait for each
+// other's, so neither waits: what one skips, a later sign-in deletes.
+func TestSignInDoesNotWaitForExpiredSessions(t *testing.T) {
+	s := NewService(dbtest.Pool(t), time.UTC)
+	u, third := addUser(t, s, "a@example.com", RoleUser), addUser(t, s, "b@example.com", RoleUser)
+	expiredSession(t, s, third)
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err := s.queries.WithTx(tx).DeleteExpiredSessions(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	signIn := func() {
+		_, err := s.SignIn(t.Context(), u.Email, goodPassword, here)
+		result <- err
+	}
+	go signIn()
+	if !waitForLock(t, s, result) {
+		t.Error("the sign-in waits for someone else's expired session")
+	}
+	_ = tx.Rollback(context.Background())
+	first := <-result
+	signIn()
+	if err := errors.Join(first, <-result); err != nil {
+		t.Error(err)
+	}
+	if n := count(t, s, "SELECT count(*) FROM sessions WHERE expires_at <= now()"); n != 0 {
+		t.Errorf("%d expired sessions are left", n)
+	}
+}

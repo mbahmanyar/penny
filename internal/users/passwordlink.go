@@ -25,6 +25,20 @@ func (s *Service) newLink(ctx context.Context, q *sqlc.Queries, u User) (string,
 	})
 }
 
+// cancelLinks cancels the set-password links of someone who loses access. If this
+// person was an admin, it cancels everybody's: Penny does not store who made a
+// link, and one of theirs would still open an account.
+//
+// Call it inside adminTx, so that no link is created at the same time. UseLink
+// locks a user and then a link. So call it after everything that locks another
+// user, or the two could block each other for good.
+func cancelLinks(ctx context.Context, q *sqlc.Queries, u User) error {
+	if u.IsAdmin() {
+		return q.DeleteAllPasswordTokens(ctx)
+	}
+	return q.DeletePasswordTokens(ctx, u.ID)
+}
+
 // CreateLink lets an admin make a new set-password link for a user.
 func (s *Service) CreateLink(ctx context.Context, actor User, id int64) (u User, token string, err error) {
 	err = s.adminTx(ctx, actor, func(q *sqlc.Queries) error {
@@ -42,6 +56,10 @@ func (s *Service) CreateLink(ctx context.Context, actor User, id int64) (u User,
 // RecoverAccount makes a set-password link for the server command.
 func (s *Service) RecoverAccount(ctx context.Context, email string) (token string, err error) {
 	err = s.inTx(ctx, func(q *sqlc.Queries) error {
+		// Like adminTx, so that cancelLinks misses no link.
+		if err := q.LockAdminChanges(ctx, adminLock); err != nil {
+			return err
+		}
 		u, err := found(q.GetUserByEmail(ctx, cleanEmail(email)))
 		if err != nil {
 			return err

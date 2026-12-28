@@ -15,6 +15,7 @@ func TestCheck(t *testing.T) {
 	for _, address := range []string{
 		"https://example.com", "http://example.com/a?b=c#d", "HTTPS://Example.com/", long,
 		"https://example.com/" + strings.Repeat("س", destination.MaxLength-20),
+		"https://example.com/می\u200cشود?a=%E2%80%AE",
 		"https://links.example.com.evil.example/", "https://sub.links.example.com/",
 		"https://my_shop.example.com/", "https://münchen.example/", "https://[2001:db8::1]:8443/",
 	} {
@@ -28,6 +29,7 @@ func TestCheck(t *testing.T) {
 		"https://example.com:port/", `https://links.example.com\@evil.example/`,
 		"https://links.example.com", "http://LINKS.Example.COM/x", "https://links.example.com:8443/", "https://links.example.com./",
 		"https://user@links.example.com/", "https://ｌｉｎｋｓ.example.com/", "https://links。example。com/",
+		"https://example.com/\u202ex", "https://example.com/?a=\u2066", "https://example.com/#\u2069", "https://exa\u202bmple.com/",
 	} {
 		if destination.Check(address, "links.example.com") == "" {
 			t.Errorf("%.60q was accepted", address)
@@ -52,6 +54,20 @@ func TestFinal(t *testing.T) {
 		}
 		if again := destination.Final(got, e.UTM); again != got {
 			t.Errorf("%s: a second run gives %s", e.Address, again)
+		}
+	}
+}
+
+// Characters that nobody sees get a message that helps to find them.
+func TestCheckNamesInvisibleCharacters(t *testing.T) {
+	const hidden = "This address may hold invisible characters. Type it instead of pasting it."
+	for address, want := range map[string]string{
+		"https://example.com/\nx": hidden, "https://example.com/\x00": hidden, "https://exa\tmple.com/": hidden,
+		"https://example.com/\u202ex": hidden, "https://example.com/\u2066": hidden,
+		"https://example.com/\xff": "This address contains characters that cannot be used.",
+	} {
+		if text := destination.Check(address, "links.example.com"); text != want {
+			t.Errorf("%q: %q, want %q", address, text, want)
 		}
 	}
 }

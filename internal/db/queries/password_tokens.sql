@@ -17,3 +17,6 @@ WHERE token_hash = @token_hash AND used_at IS NULL AND expires_at > @now::timest
 
 -- name: DeletePasswordTokens :exec
 DELETE FROM password_tokens WHERE user_id = @user_id;
+
+-- name: DeleteAllPasswordTokens :exec
+DELETE FROM password_tokens;

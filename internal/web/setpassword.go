@@ -52,5 +52,5 @@ func (s *Server) renderSetPassword(c *gin.Context, status int, f form) {
 
 func (s *Server) deadLink(c *gin.Context) {
 	s.errorPage(c, http.StatusNotFound, "This link no longer works",
-		"It was already used, replaced by a newer one, or is older than 72 hours. Ask your admin for a new link.")
+		"It was already used, cancelled or replaced by a newer one, or is older than 72 hours. Ask your admin for a new link.")
 }

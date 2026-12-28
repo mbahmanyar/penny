@@ -21,7 +21,10 @@ WHERE s.token_hash = @token_hash
 DELETE FROM sessions WHERE token_hash = @token_hash;
 
 -- name: DeleteExpiredSessions :exec
-DELETE FROM sessions WHERE expires_at <= @now;
+-- Skips what another transaction has locked, so that it never waits.
+DELETE FROM sessions WHERE token_hash IN (
+    SELECT s.token_hash FROM sessions s WHERE s.expires_at <= @now FOR UPDATE SKIP LOCKED
+);
 
 -- name: DeleteUserSessions :exec
 DELETE FROM sessions WHERE user_id = @user_id;

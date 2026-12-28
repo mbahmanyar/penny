@@ -204,7 +204,7 @@
 - [X] T065 [US7] Implement `PROXY_PROVIDER`, `CLIENT_IP_HEADER` and `TRUSTED_PROXIES` in `internal/config/proxy.go`, and add them to `.env.example` with the "Common setups" from `contracts/settings.md` as commented examples (FR-035, FR-038)
 - [X] T066 [US7] Read the trusted header and warn about unused ones in `internal/web/clientip.go` (FR-036, FR-037, FR-050; needs T065)
 - [X] T067 [US7] Add the optional `caddy` profile to `compose.yaml` (off by default, the only service that publishes ports 80 and 443) and a `Caddyfile` without access logs or request error logs. Check sign-in with Caddy on, and with Caddy off behind a separate Traefik container on a shared network (FR-007; needs T066)
-- [X] T068 [US7] Write `docs/deployment.md`: CDN alone, local proxy alone, both together, a server that already has a proxy (with Dokploy steps checked against its current documentation, including how to find the range for `TRUSTED_PROXIES`), passing on the original host, the CDN settings to check, and that HTTPS to the server needs a local proxy (FR-039)
+- [X] T068 [US7] Write `docs/deployment.md`: CDN alone, local proxy alone, both together, a server that already has a proxy (with hosting panel steps checked against its current documentation, including how to find the range for `TRUSTED_PROXIES`), passing on the original host, the CDN settings to check, and that HTTPS to the server needs a local proxy (FR-039)
 
 **Checkpoint**: Safe to put on a public domain.
 

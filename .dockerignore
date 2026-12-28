@@ -3,6 +3,7 @@
 .specify
 docs
 specs
+loadtest
 .env
 .env.*
 *.exe
@@ -13,7 +14,6 @@ bin
 dist
 backups
 brand
-Caddyfile
 compose*.yaml
 Dockerfile
 .dockerignore

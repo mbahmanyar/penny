@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/net/idna"
+
+	"penny/internal/chars"
 )
 
 // MaxLength is the most characters a destination may have.
@@ -42,8 +44,10 @@ func Check(address, ownHost string) string {
 		return "Enter the address that the link should lead to."
 	case utf8.RuneCountInString(address) > MaxLength:
 		return "Use at most 2,048 characters."
-	case !utf8.ValidString(address) || strings.ContainsFunc(address, unicode.IsControl):
+	case !utf8.ValidString(address):
 		return "This address contains characters that cannot be used."
+	case strings.ContainsFunc(address, unicode.IsControl) || strings.ContainsFunc(address, chars.ChangesDirection):
+		return "This address may hold invisible characters. Type it instead of pasting it."
 	}
 	u, err := url.Parse(address)
 	switch {

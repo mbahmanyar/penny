@@ -90,6 +90,54 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+// A "/" in a password ends the user and password early, so that the rest of the
+// password would be read as the database's name, which connection errors quote.
+func TestDatabaseURL(t *testing.T) {
+	for _, address := range []string{
+		"postgres://penny:12/hunter2secret@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny:/hunter2secret@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny:hunter2@12/secret@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny-postgres:5432/penny", "postgres:///penny", "postgres://:hunter2secret@penny-postgres:5432/penny",
+		"postgres://penny:hunter2secret@:5432/penny", "postgres://penny:hunter2secret@/penny",
+		"postgres://penny:hunter2secret@db/penny?dbname=a%40b",
+		// An "@" in a password ends it early too, and the rest of it is read as the
+		// host, a parameter or something that is dropped.
+		"postgres://penny:x@hunter2secret@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny:x@db,hunter2secret@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny:x@db?hunter2secret@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny:x@db?hunter2secret=1&@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny:x@db?user=hunter2secret&@penny-postgres:5432/penny?sslmode=disable",
+		"postgres://penny:x@db:5432#hunter2secret@penny-postgres:5432/penny?sslmode=disable",
+	} {
+		v := valid()
+		v["DATABASE_URL"] = address
+		_, err := Load(env(v))
+		if err == nil || !strings.Contains(err.Error(), "DATABASE_URL must be a valid postgres:// URL") {
+			t.Errorf("%s: got %v", address, err)
+		} else if strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: the message shows the address: %v", address, err)
+		}
+	}
+	for _, address := range []string{
+		"postgres://penny:hunter2secret@penny-postgres:5432/penny?sslmode=disable", // compose.yaml
+		"postgres://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable",
+		"postgresql://penny@localhost/penny", "postgres://penny:x@db", "postgres://penny:x@db:5432",
+		"postgres://penny:x@[::1]:5432/penny", "postgres://penny:x@db1:5432,db2:5432/penny",
+		"postgres://penny:a%2Fb@db/penny", "postgres://penny:a?b#c:d@db/penny", "postgres://penny:x@db?sslmode=disable",
+		"postgres://penny:x@db/penny?application_name=a%40b", "postgres://penny:a%40b@db/penny",
+		"postgres://penny:a%40b@db1:5432,db2:5432/penny?sslmode=disable",
+		// A socket on this computer has no host, and the parameters can name both.
+		"postgres://penny@/penny?host=/run/postgresql", "postgres:///penny?host=/run/postgresql&user=penny",
+		"postgres://db/penny?user=penny&password=x",
+	} {
+		v := valid()
+		v["DATABASE_URL"] = address
+		if cfg, err := Load(env(v)); err != nil || cfg.DatabaseURL != address {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+}
+
 func TestRootRedirect(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "", " https://www.example.com ": "https://www.example.com", "https://example.com/کتاب": "https://example.com/%DA%A9%D8%AA%D8%A7%D8%A8",

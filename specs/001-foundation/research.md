@@ -88,8 +88,8 @@ Versions were checked on 2026-12-21.
 
 - **Decision**: Caddy is a profile that is off by default, and only it publishes ports 80 and 443. The app is published on
   `127.0.0.1:8080`, which can be changed. Penny's network has a fixed range, also changeable, so Caddy can be trusted by range.
-- **Existing proxies**: a proxy on the server uses the published port. A proxy in a container, such as Dokploy's, joins the app
-  through a shared Docker network. The compose file sets no container names, so the panel can manage it.
+- **Existing proxies**: a proxy on the server uses the published port. A proxy in a container, such as a hosting panel's, joins the
+  app through a shared Docker network. The compose file sets no container names, so the panel can manage it.
 - **Database name**: the app reaches Postgres as `penny-postgres`, because another project on a shared network may also have a
   service called `postgres`.
 - **Alternatives considered**: a second compose file for Caddy, which makes every command longer.

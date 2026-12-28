@@ -87,3 +87,34 @@ func TestEditUserThroughThePages(t *testing.T) {
 		wantStatus(t, "user "+id, s.get("/app/users/"+id+"/edit", admin), 404)
 	}
 }
+
+func TestPagesSayWhichPasswordLinksStop(t *testing.T) {
+	s, admin := newReadySite(t, testBase)
+	s.addUser(admin, "member@example.com", "user")
+	s.addUser(admin, "other@example.com", "admin")
+	const (
+		email      = "Changing the email cancels an open set-password link. Create a new one afterwards."
+		demote     = "If this person stops being an admin, everybody's open set-password links stop working."
+		deactivate = "This person is an admin, so deactivating or removing the account also stops everybody's open set-password links."
+		remove     = "This person is an admin, so everybody's open set-password links stop working too."
+	)
+	wantNotOnPage(t, "a new user", body(t, s.get("/app/users/new", admin)), email, "everybody's")
+	page := body(t, s.get("/app/users/2/edit", admin))
+	wantOnPage(t, "a user", page, email, "An open set-password link stops working for good; create a new one after reactivating.")
+	wantNotOnPage(t, "a user", page, "everybody's")
+	wantNotOnPage(t, "removing a user", body(t, s.get("/app/users/2/remove", admin)), "everybody's")
+	wantOnPage(t, "an admin", body(t, s.get("/app/users/3/edit", admin)), email, demote, deactivate)
+	wantOnPage(t, "removing an admin", body(t, s.get("/app/users/3/remove", admin)), remove)
+
+	wantRedirect(t, "deactivate the user", s.post("/app/users/2/deactivate", nil, admin), "/app/users?done=deactivated")
+	wantOnPage(t, "a deactivated user", body(t, s.get("/app/users/2/edit", admin)),
+		"An earlier set-password link does not, so create a new one if this person needs it.")
+
+	invited := linkIn(t, s.post("/app/users", userValues("New", "new@example.com", "user"), admin))
+	wantStatus(t, "an invitation", s.get(invited), 200)
+	wantRedirect(t, "deactivate the admin", s.post("/app/users/3/deactivate", nil, admin), "/app/users?done=deactivated")
+	res := s.get(invited)
+	wantStatus(t, "the invitation afterwards", res, 404)
+	wantOnPage(t, "the invitation afterwards", body(t, res), "cancelled", "Ask your admin for a new link.")
+	wantOnPage(t, "a deactivated admin", body(t, s.get("/app/users/3/edit", admin)), "everybody's open set-password links")
+}

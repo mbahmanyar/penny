@@ -70,9 +70,10 @@ type TopLink struct {
 	Share       float64 // of all clicks, from 0 to 1
 }
 
-// Service is the only way to read figures.
+// Service is the only way to read figures. The whole program must share one, so
+// that the limit on reading at one time counts everything.
 type Service struct {
-	pool  *pgxpool.Pool
+	turns
 	links *links.Service
 	zone  *time.Location
 	now   func() time.Time
@@ -81,7 +82,7 @@ type Service struct {
 // NewService returns a service that reads from the given database. The links
 // service decides who may see a link. Days and hours are those of zone.
 func NewService(pool *pgxpool.Pool, links *links.Service, zone *time.Location) *Service {
-	return &Service{pool: pool, links: links, zone: zone, now: time.Now}
+	return &Service{turns: newTurns(pool), links: links, zone: zone, now: time.Now}
 }
 
 // OfLink returns the figures of one link, for whoever may see the link. Anyone
@@ -157,9 +158,8 @@ func (s *Service) read(ctx context.Context, which sqlc.CountClicksParams, p Peri
 	f := Figures{Period: p}
 	// Every query gets the same links and the same time.
 	which.StartsAt, which.EndsAt = p.Starts[0], p.End
-	// The figures add up because the whole transaction sees one moment.
-	oneMoment := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
-	err := pgx.BeginTxFunc(ctx, s.pool, oneMoment, func(tx pgx.Tx) error {
+	// The figures add up because all queries see one moment.
+	err := s.take(ctx, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		totals, err := q.CountClicks(ctx, which)
 		if err != nil {

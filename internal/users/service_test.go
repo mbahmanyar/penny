@@ -41,12 +41,18 @@ func TestEmails(t *testing.T) {
 }
 
 func TestNames(t *testing.T) {
-	for name, ok := range map[string]bool{
-		"Bita": true, strings.Repeat("گ", 100): true,
-		"": false, strings.Repeat("a", 101): false, "a\x00b": false, "a\xff": false,
+	const bad, hidden = "Use only letters, digits and common symbols.", "This name may hold invisible characters. Type it instead of pasting it."
+	for name, want := range map[string]string{
+		"Bita": "", strings.Repeat("گ", 100): "",
+		"": "Enter a name.", strings.Repeat("a", 101): "Use at most 100 characters.", "a\xff": bad,
+		// Control characters and those that change the direction of text are
+		// refused, but no other invisible ones: some scripts and emoji need them.
+		"a\x00b": hidden, "a\tb": hidden, "a\nb": hidden, "a\rb": hidden, "a\x7fb": hidden, "a\u0085b": hidden,
+		"a\u202ab": hidden, "a\u202eb": hidden, "a\u2066b": hidden, "a\u2069b": hidden,
+		"می\u200cشود": "", "👩\u200d💻": "", "a\u200eb\u200f": "",
 	} {
-		if problem := nameProblem(name); (problem == "") != ok {
-			t.Errorf("%q: problem = %q", name, problem)
+		if problem := nameProblem(name); problem != want {
+			t.Errorf("%q: problem = %q, want %q", name, problem, want)
 		}
 	}
 }

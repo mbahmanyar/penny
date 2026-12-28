@@ -73,7 +73,7 @@ Versions were checked on 2026-12-22. Findings marked **Checked** were tried in s
 - **Turning it on**: Cloudflare sends the header when "IP Geolocation" in its Network settings, or the managed transform "Add visitor
   location headers", is on. Its documentation does not say clearly whether that is the default, so the guide says to check.
 - **Names**: stored as the two-letter code and shown in English with `golang.org/x/text`, which knows user-assigned codes such as `XK`.
-- **ArvanCloud**: not confirmed, so no preset. The operator names the header.
+- **Other CDNs**: not confirmed, so no preset. The operator names the header.
 
 ## No country database
 

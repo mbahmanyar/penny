@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"penny/internal/analytics"
 	"penny/internal/links"
 	"penny/internal/users"
 )
@@ -139,7 +141,7 @@ func (s *Server) render(c *gin.Context, status int, page string, v view) {
 // error for programs instead.
 func (s *Server) errorPage(c *gin.Context, status int, title, text string) {
 	if isAPI(c) {
-		s.apiError(c, apiCodeFor(status), nil)
+		s.apiErrorAs(c, status, apiCodeFor(status), nil)
 		return
 	}
 	c.Abort()
@@ -168,5 +170,10 @@ func (s *Server) unknownPage(c *gin.Context) {
 // fail logs an unexpected error and shows a page without its details.
 func (s *Server) fail(c *gin.Context, err error) {
 	s.log.Error("request failed", "request_id", c.GetString(requestIDKey), "route", route(c), "error", err)
+	if errors.Is(err, analytics.ErrBusy) {
+		s.errorPage(c, http.StatusServiceUnavailable, "Temporarily unavailable",
+			"Too many figures are being read right now. Please try again in a moment.")
+		return
+	}
 	s.errorPage(c, http.StatusInternalServerError, "Something went wrong", "Please try again in a moment.")
 }

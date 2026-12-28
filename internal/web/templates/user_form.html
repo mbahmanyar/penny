@@ -9,7 +9,8 @@
   {{template "problems" .Data}}
   <form class="short" method="post" action="/app/users{{with .Data.Account.ID}}/{{.}}{{end}}">
     {{template "field" (.Data.Field "name" "Name" "text" "off" "")}}
-    {{template "field" (.Data.Field "email" "Email" "email" "off" "")}}
+    {{- $hint := ""}}{{if .Data.Account.ID}}{{$hint = "Changing the email cancels an open set-password link. Create a new one afterwards."}}{{end}}
+    {{template "field" (.Data.Field "email" "Email" "email" "off" $hint)}}
     <div class="field">
       <label for="role">Role</label>
       {{- $role := .Data.Values.Get "role"}}
@@ -17,7 +18,8 @@
         <option value="user"{{if ne $role "admin"}} selected{{end}}>User</option>
         <option value="admin"{{if eq $role "admin"}} selected{{end}}>Admin</option>
       </select>
-      <p class="hint" id="role-note">Admins can manage users and see everyone's links.</p>
+      <p class="hint" id="role-note">Admins can manage users and see everyone's links.
+        {{- if .Data.Account.IsAdmin}} If this person stops being an admin, everybody's open set-password links stop working. Create new ones afterwards.{{end}}</p>
     </div>
     <div class="actions">
       <button class="button" type="submit">{{if .Data.Account.ID}}Save changes{{else}}Add user{{end}}</button>
@@ -29,13 +31,19 @@
 <section class="card">
   <h2>Access</h2>
   {{- if eq .Status "deactivated"}}
-  <p>This person cannot log in, and their API keys do not work. Their password and API keys work again once you reactivate the account.</p>
+  <p>This person cannot log in, and their API keys do not work. Their password and API keys work again once you reactivate the account. An earlier set-password link does not, so create a new one if this person needs it.</p>
+  {{- if .IsAdmin}}
+  <p>This person is an admin, so removing the account also stops everybody's open set-password links. Create new ones afterwards.</p>
+  {{- end}}
   <div class="actions">
     <form method="post" action="/app/users/{{.ID}}/reactivate"><button class="button plain" type="submit">Reactivate</button></form>
     <a class="button danger" href="/app/users/{{.ID}}/remove">Remove</a>
   </div>
   {{- else}}
-  <p>A new set-password link replaces any earlier one. Deactivating logs this person out and stops their API keys at once, and can be undone.</p>
+  <p>A new set-password link replaces any earlier one. Deactivating logs this person out and stops their API keys at once, and can be undone. An open set-password link stops working for good; create a new one after reactivating.</p>
+  {{- if .IsAdmin}}
+  <p>This person is an admin, so deactivating or removing the account also stops everybody's open set-password links. Create new ones afterwards.</p>
+  {{- end}}
   <div class="actions">
     <form method="post" action="/app/users/{{.ID}}/password-link"><button class="button plain" type="submit">New set-password link</button></form>
     <form method="post" action="/app/users/{{.ID}}/deactivate"><button class="button danger" type="submit">Deactivate</button></form>

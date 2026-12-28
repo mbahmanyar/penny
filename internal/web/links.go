@@ -154,7 +154,7 @@ func (d linkFormData) PasswordField() field {
 	case d.Link.HasPassword:
 		hint = "A password is set. It is never shown. Leave this empty to keep it."
 	}
-	out := d.Optional("password", "Password (optional)", hint)
+	out := d.Optional("password", "Password (optional)", hint+" Short passwords can be guessed, longer ones are safer.")
 	out.Value = ""
 	return out
 }

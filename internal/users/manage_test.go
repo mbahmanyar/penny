@@ -106,3 +106,28 @@ func TestEditUserKeepsPasswordAndSessions(t *testing.T) {
 		t.Errorf("unknown user: %v", err)
 	}
 }
+
+// A name that was stored before it was refused is still shown, and saving it
+// again says what is wrong with it.
+func TestStoredNameWithAControlCharacter(t *testing.T) {
+	s, admin := withAdmin(t)
+	u := addUser(t, s, "a@example.com", RoleUser)
+	if _, err := s.pool.Exec(t.Context(), "UPDATE users SET name = $1 WHERE id = $2", "A\tB", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetUser(t.Context(), admin, u.ID); err != nil || got.Name != "A\tB" {
+		t.Errorf("got %q, %v", got.Name, err)
+	}
+	in := UserInput{Name: "A\tB", Email: u.Email, Role: RoleUser}
+	_, _, addErr := s.AddUser(t.Context(), admin, UserInput{Name: "A\nB", Email: "b@example.com", Role: RoleUser})
+	for what, err := range map[string]error{"add": addErr, "edit": s.EditUser(t.Context(), admin, u.ID, in)} {
+		var problems FieldErrors
+		if !errors.As(err, &problems) || problems["name"] != "This name may hold invisible characters. Type it instead of pasting it." {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	in.Name = "AB"
+	if err := s.EditUser(t.Context(), admin, u.ID, in); err != nil {
+		t.Error(err)
+	}
+}

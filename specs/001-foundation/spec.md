@@ -203,7 +203,7 @@ address, and check which address the sign-in limit counts.
    **Then** it works without a code change.
 4. **Given** a CDN or header is configured without any trusted ranges, **When** Penny starts, **Then** it refuses
    and explains why.
-5. **Given** a server that already has a reverse proxy, such as the one Dokploy runs, **When** the operator starts Penny
+5. **Given** a server that already has a reverse proxy, such as the one a hosting panel runs, **When** the operator starts Penny
    without the supplied HTTPS proxy, **Then** Penny works behind the existing one and does not use ports 80 or 443.
 6. **Given** a proxy sits in front but the proxy settings are missing or do not match it, **When** requests arrive, **Then** the
    log warns once that visitors may be counted as one address, and names the settings to check.
@@ -325,19 +325,19 @@ management on a phone-sized screen and with only a keyboard.
 
 **CDN and proxies**
 
-- **FR-035**: The operator MUST be able to choose no proxy, Cloudflare or ArvanCloud, and to override the name of the
+- **FR-035**: The operator MUST be able to choose no proxy, Cloudflare or another CDN, and to override the name of the
   visitor-address header.
 - **FR-036**: A visitor-address header MUST be trusted only when the connection comes from a configured trusted
   range. Otherwise the connection address MUST be used.
 - **FR-037**: When the header lists several addresses, Penny MUST use the last one that is not itself a trusted
   proxy. When the value is not a valid address, it MUST use the connection address.
 - **FR-038**: Penny MUST refuse to start when a CDN or header is configured without trusted ranges, or when
-  ArvanCloud is chosen without a header name, because its header is not yet confirmed. It MUST also refuse
+  a CDN without a preset is chosen without a header name, because its header is not yet confirmed. It MUST also refuse
   trusted ranges without a CDN or header, since they would have no effect.
 - **FR-050**: Penny MUST log a warning, once per start and without any address, when a request carries a forwarding header
   that is not used because no header is configured or the sender is not in a trusted range.
 - **FR-039**: The documentation MUST cover a CDN alone, a local proxy alone, both together, and a server that already
-  has a reverse proxy such as Dokploy's. It MUST list the CDN settings to check.
+  has a reverse proxy such as a hosting panel's. It MUST list the CDN settings to check.
 
 **Look and accessibility**
 
@@ -415,4 +415,4 @@ management on a phone-sized screen and with only a keyboard.
 **Dependencies**
 
 - The operator has a server with Docker, and a domain if the site is public.
-- ArvanCloud's header names remain an open question in the PRD. This does not block 001 because of FR-038.
+- The header names of CDNs without a preset remain an open question in the PRD. This does not block 001 because of FR-038.
